@@ -1,9 +1,14 @@
 # S4TK PACKAGE research runner
 
-This isolated test runner validates one PACKAGE at a time with the pinned
+This standalone, research-only CLI validates one PACKAGE at a time with the pinned
 `@s4tk/models` 0.6.14 dependency. It does not change the input, extract files,
 or store game/mod payloads in the repository. Output packages are created only
 in a new directory supplied with `--output-dir`.
+
+It is **not** an OS sandbox and does not currently enforce input-size,
+decompressed-size, resource-count, CPU-time, or memory limits. Do not use it
+with untrusted PACKAGE files. Security observations and proposed future limits
+are recorded in `docs/TECHNICAL_RESEARCH.md`.
 
 ## Requirements
 
@@ -73,6 +78,12 @@ The current research host is macOS ARM64. Node/npm and the S4TK dependency
 were previously run on macOS, but this does not certify Windows behavior.
 Windows instructions and current validation limits are recorded in
 `docs/TECHNICAL_RESEARCH.md`.
+
+The package engine requirement is Node.js `>=18.16.0`. The runner's current
+runtime guard checks only the major version, so Node 18.0–18.15 may pass that
+guard despite being below the documented minimum. This mismatch is not a
+Windows-compatibility result and should be corrected and tested before the
+runner is used as an integration component.
 
 The locked dependency tree is research-only, not production-ready: `npm audit`
 reported seven advisories (one low, six moderate). Two transitive package

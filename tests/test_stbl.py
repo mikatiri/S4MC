@@ -71,12 +71,12 @@ class STBLTests(unittest.TestCase):
 
         invalid_version = bytearray(payload)
         struct.pack_into("<H", invalid_version, 4, 4)
-        with self.assertRaises(STBLFormatError):
+        with self.assertRaisesRegex(STBLFormatError, "Unsupported STBL version"):
             parse_stbl(invalid_version)
 
         invalid_flags = bytearray(payload)
         invalid_flags[21 + 4] = 1
-        with self.assertRaises(STBLFormatError):
+        with self.assertRaisesRegex(STBLFormatError, "unsupported flags"):
             parse_stbl(invalid_flags)
 
     def test_rejects_truncated_file_header(self) -> None:
@@ -114,11 +114,16 @@ class STBLTests(unittest.TestCase):
             parse_stbl(payload)
 
     def test_rejects_malformed_entry_headers(self) -> None:
+        truncated_entry_header = bytearray(
+            struct.pack("<4sHBQ2sI", b"STBL", 5, 0, 2, b"\x00\x00", 8)
+        )
+        truncated_entry_header.extend(struct.pack("<IBH", 1, 0, 7))
+        truncated_entry_header.extend(b"1234567")
+
+        with self.assertRaisesRegex(STBLFormatError, "entry 1 header is truncated"):
+            parse_stbl(truncated_entry_header)
+
         payload = serialize_stbl((StringTableEntry(1, "value"),))
-
-        with self.assertRaises(STBLFormatError):
-            parse_stbl(payload[:27])
-
         invalid_value_length = bytearray(payload)
         struct.pack_into("<H", invalid_value_length, 26, 0xFFFF)
         with self.assertRaisesRegex(STBLFormatError, "value is truncated"):
@@ -126,7 +131,7 @@ class STBLTests(unittest.TestCase):
 
     def test_rejects_invalid_entries_and_trailing_data(self) -> None:
         payload = serialize_stbl((StringTableEntry(1, "value"),))
-        with self.assertRaises(STBLFormatError):
+        with self.assertRaisesRegex(STBLFormatError, "Unexpected trailing bytes"):
             parse_stbl(payload + b"\x00")
 
         invalid_utf8 = bytearray(
@@ -134,12 +139,12 @@ class STBLTests(unittest.TestCase):
         )
         invalid_utf8.extend(struct.pack("<IBH", 1, 0, 1))
         invalid_utf8.extend(b"\xff")
-        with self.assertRaises(STBLFormatError):
+        with self.assertRaisesRegex(STBLFormatError, "not valid UTF-8"):
             parse_stbl(invalid_utf8)
 
-        with self.assertRaises(STBLFormatError):
+        with self.assertRaisesRegex(STBLFormatError, "Duplicate STBL key"):
             serialize_stbl((StringTableEntry(1, "same"), StringTableEntry(1, "key")))
-        with self.assertRaises(STBLFormatError):
+        with self.assertRaisesRegex(STBLFormatError, "exceeds the uint16 string limit"):
             serialize_stbl((StringTableEntry(1, "x" * 0x10000),))
 
 

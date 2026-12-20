@@ -1,6 +1,6 @@
 # Архитектура S4MC
 
-Статус: архитектура уточнена после read-only проверки The Sims 4 `1.130.87.1220`; S4TK 0.6.14 прошел исследовательские round-trip на macOS, но интеграция экспорта остается заблокированной
+Статус: исследовательские gates для начала format-independent core на macOS закрыты; S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
 Дата: 20 декабря 2026 года
 Исходные требования: [Техническое задание](../Техническое_задание.md)
 Выводы и ограничения исследования: [TECHNICAL_RESEARCH.md](./TECHNICAL_RESEARCH.md)
@@ -131,7 +131,7 @@ XML-resource хранит исходный текст, его происхожд
 - `TuningSerializer`: typed resource ↔ XML text только для проверенных типов.
 - `StblSerializer`: localization model ↔ STBL bytes после проверки формата.
 - `SimDataReader`: typed SimData schema/resource inspection; SimData writer включать в export для связанного Trait/Buff, пока runtime-тест не подтвердит, что он не требуется.
-- `PackageWriter`: add resources, write package, reopen/read back. S4TK 0.6.14 прошел воспроизводимый read/write/read на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS, сохранил TGI/проверенные unknown payload и стабильно сериализовал повторные outputs. Это не подтверждает все known resources; DATA Combined Tuning нормализуется в XML. Windows не тестировалась; memory profile, seven npm audit findings, две зависимости без license metadata и отсутствие in-game validation блокируют интеграцию.
+- `PackageWriter`: add resources, write package, reopen/read back. S4TK 0.6.14 прошел воспроизводимый read/write/read на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS, сохранил TGI/проверенные unknown payload и стабильно сериализовал повторные outputs. Это не подтверждает все known resources; DATA Combined Tuning нормализуется в XML и проверен только по повторному hash нормализованного DOM, а не как lossless binary conversion. Windows не тестировалась; высокое потребление памяти, семь затронутых npm audit entries, два dependency manifest без license metadata, отсутствие строгих untrusted-input limits и отсутствие in-game validation блокируют DBPF integration. Эти вопросы не блокируют общий форматонезависимый core.
 
 Ошибки не маскируются. Сервис возвращает diagnostics либо поднимает типизированную ошибку, а UI показывает ее пользователю. «Успешная» заглушка или пустой PACKAGE недопустимы.
 
@@ -160,7 +160,7 @@ XML-resource хранит исходный текст, его происхожд
 - PyInstaller — кандидат для выпуска, после проверки раздельной сборки на macOS и Windows.
 - Python приложения и interpreter игры должны быть изолированы; Python для TS4SCRIPT не выбран до проверки текущей игры и отдельного решения по скриптам.
 
-Сборки Windows и macOS проверяются независимо. Для каждого target фиксируются версия Python, архитектура, lockfile, Qt plugins и воспроизводимый build command. На этом этапе их еще нет.
+Разработка и повседневные проверки начинаются на macOS. До near-final стадии Windows-specific install/build/test не являются gate-ом для последовательного развития core и UI, но проект должен сохранять переносимость и избегать macOS-only интерфейсов. Перед выпуском обязательны чистая Windows-сборка, locked dependency install, тесты и smoke test наряду с macOS-проверкой. Для каждого target фиксируются версия Python, архитектура, lockfile, Qt plugins и воспроизводимый build command. Windows совместимость S4TK на текущем этапе не подтверждена.
 
 ## 8. Безопасность данных и лицензирование
 
@@ -170,6 +170,7 @@ XML-resource хранит исходный текст, его происхожд
 - Каждая зависимость требует закрепленной версии, официального license text и решения о bundled/dynamic distribution.
 - Не импортировать чужие схемы, примеры tuning, изображения или DLL, если лицензия не дает четкого права.
 - Библиотека ресурсов и исходный код приложения — отдельные сущности с версиями и разными правилами распространения.
+- PACKAGE — недоверенный ввод: будущий parser/export worker должен иметь OS-level memory cap и hard timeout, лимиты входного/распакованного размера и числа ресурсов, строгую проверку DBPF index/resource bounds, canonical output path validation и отказ от symlink escape. Исследовательский runner пока не реализует эти гарантии и не является sandbox-ом.
 
 ## 9. Критерий готовности архитектуры к MVP
 
@@ -193,6 +194,7 @@ XML-resource хранит исходный текст, его происхожд
 | STBL v5 payload reader/writer | Реализован и unit-tested | Заголовок, UTF-8, длины и ключи подтверждены на локальных English/Russian ресурсах; пакетная компрессия отделена. |
 | Combined Tuning XML/DATA reader | Исследовано | FullBuild XML и DeltaBuild DATA представлены одним TGI; Delta как patch overlay — рабочая гипотеза без runtime-подтверждения. |
 | SimData export policy | Рекомендация принята | Все локальные Trait/Buff из Delta Combined Tuning имеют парный SimData; экспортировать его, пока не доказана возможность безопасно опустить. |
-| Выбор библиотеки DBPF/PACKAGE | S4TK — исследовательский кандидат, интеграция заблокирована | Mac round-trip прошел на FullBuild/DeltaBuild и двух user-mod пакетах; неизвестные payload/TGI сохранены, но не все known codecs проверены. Delta DATA пишется как XML; Windows, память, security/license review и проверка в игре остаются gates. |
+| Выбор библиотеки DBPF/PACKAGE | S4TK — исследовательский кандидат, интеграция заблокирована | macOS round-trip прошел на FullBuild/DeltaBuild и двух user-mod пакетах; неизвестные payload/TGI сохранены, но не все known codecs проверены. Delta DATA стабильно читается после нормализации в XML, но бинарные поля и исходный encoding не гарантированы. Windows, memory/input controls, npm compatibility, license review и проверка в игре остаются gates для package integration, не для общего core. |
+| Порядок платформ | macOS-first, Windows mandatory before release | Core, UI и интеграционные итерации идут на macOS; Windows install/build/test выполняются на near-final версии после macOS validation и остаются обязательным release gate. |
 | XML unknown-node round-trip | Открыто для реализации | Нельзя допустить потери пользовательских конструкций. |
 | Поддерживаемая версия игрового Python | Открыто | ТЗ указывает 3.7, но актуальная версия runtime не проверена. |

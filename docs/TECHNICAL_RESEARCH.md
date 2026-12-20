@@ -5,9 +5,9 @@
 
 ## Краткий вывод
 
-Локальная The Sims 4 `1.130.87.1220` и Mods проверялись только для чтения; игровые и сторонние payload в репозиторий не копировались. Подтверждены STBL v5, Combined Tuning в XML и DATA, примеры Trait/Buff/SimData и round-trip через S4TK 0.6.14 на FullBuild, DeltaBuild и двух отдельных пользовательских PACKAGE. Неизвестные payload и TGI сохранились; повторные выходы стабильны, но семантически проверялись только выбранные распознаваемые типы, не весь набор типов.
+Локальная The Sims 4 `1.130.87.1220` и Mods проверялись только для чтения; игровые и сторонние payload в репозиторий не копировались. Подтверждены STBL v5, Combined Tuning в XML и DATA, примеры Trait/Buff/SimData и round-trip через S4TK 0.6.14 на FullBuild, DeltaBuild и двух отдельных пользовательских PACKAGE. Неизвестные payload и TGI сохранились; на Delta DATA `0x0101` преобразуется в XML, и нормализованное DOM-содержимое стабильно при повторном чтении. Это не доказывает lossless сохранение исходных бинарных таблиц или каждого неизвестного поля.
 
-S4TK остается исследовательским кандидатом, не production-зависимостью: Windows не тестировалась; DeltaBuild требует существенной памяти; npm audit нашел 7 advisories. У двух транзитивных package manifests нет поля `license`, хотя их приложенные LICENSE-файлы проверены и содержат MIT. Эксперименты с five user-mod PACKAGE и исходниками показывают разные FNV32/FNV64/high-bit схемы и противоречивые рекомендации. Алгоритм ID, runtime-приоритет DeltaBuild, необходимость SimData, интеграция Node/Python и корректность PACKAGE в игре остаются открытыми. GUI, модели приложения, редакторы и генераторы не создавались.
+S4TK остается исследовательским кандидатом, не production-зависимостью: Windows не тестировалась; DeltaBuild требует существенной памяти; npm audit сообщил 7 затронутых package entries (1 low, 6 moderate) из трех уникальных advisories. У двух транзитивных package manifests нет поля `license`, хотя их приложенные LICENSE-файлы проверены и содержат MIT. Исследовательский runner не изолирован sandbox-ом и не ограничивает размер/распаковку входа. Эксперименты с пятью user-mod PACKAGE и исходниками показывают разные FNV32/FNV64/high-bit схемы и противоречивые рекомендации. Алгоритм ID, runtime-приоритет DeltaBuild, необходимость SimData, интеграция Node/Python и корректность PACKAGE в игре остаются открытыми. План переведен на macOS-first: Windows обязательна для финального gate, но тестируется на near-final сборке после проверки на Mac. GUI, модели приложения, редакторы и генераторы в этом исследовательском этапе не создавались.
 
 ## Проведенная проверка
 
@@ -73,7 +73,39 @@ README заявляет лицензию **CC BY 4.0**. Это позволяе�
 
 По checkpoint-измерениям FullBuild занимал до ~1.14 GiB RSS; DeltaBuild достигал ~1.52 GiB RSS при parse/write checkpoints и ~2.59 GiB V8 heap used при повторном чтении. Eager `toTuning()` для всех 47 198 записей Delta завершился OOM при heap 4 GiB; runner считает узлы прямо в DOM, не создавая массив из всех tuning-моделей. Это существенное ограничение для полного извлечения/редактирования Combined Tuning.
 
-**Решение по DBPF:** S4TK 0.6.14 — ведущий кандидат для изолированного исследовательского adapter-а, не выбранная production dependency. Lockfile фиксирует 46 packages. macOS dependency scan не нашел native binaries, OS/CPU restrictions или install scripts; `npm audit` сообщил 7 advisories (1 low, 6 moderate, без high/critical). У `exif-parser@0.1.12` и `silent-dxt-js@0.0.3` отсутствует поле `license` в package manifest, но оба приложенных LICENSE-файла проверены и содержат MIT. Перед распространением все равно нужен license notice review. Локальная npm audit не является полным аудитом безопасности. Node bridge, dependency security review, exhaustive known-resource semantics, Windows и проверка в S4S/игре остаются блокерами интеграции.
+**Решение по DBPF:** S4TK 0.6.14 — ведущий кандидат для отдельного исследовательского CLI/adapter-а, не production dependency и не sandbox. Lockfile фиксирует 46 packages. macOS dependency scan не нашел native binaries, OS/CPU restrictions или install scripts; `npm audit` сообщил 7 затронутых package entries (1 low, 6 moderate, без high/critical), подробно разобранных ниже. У `exif-parser@0.1.12` и `silent-dxt-js@0.0.3` отсутствует поле `license` в package manifest, но оба приложенных LICENSE-файла проверены и содержат MIT. Перед распространением нужен license notice review. Node bridge, исправление/принятие security risks, exhaustive known-resource semantics, Windows и проверка в S4S/игре остаются блокерами DBPF integration/export, но не базового macOS project core.
+
+#### Детализация npm audit и совместимости обновлений
+
+Предыдущий `npm audit` по закрепленному lockfile сообщил 7 затронутых package entries: 1 low и 6 moderate, без high/critical. Это семь package-level записей, затронутых каскадной зависимостью, а не семь независимых первопричин: advisory pages дают три уникальных GHSA. В текущей командной среде `node`/`npm` отсутствуют, поэтому audit не был повторно запущен; версии сверены с lockfile, а диапазоны исправлений — с опубликованными advisory pages.
+
+| Package entry | Версия | Severity и проблема | Исправление upstream | Влияние на runner и безопасное обновление |
+|---|---:|---|---|---|
+| `fast-xml-parser` | 4.5.7 | Low `GHSA-474x-hrwr-fgx4`: квадратичный CPU при `stopNodes` с незакрытыми тегами; требует включенной non-default опции. Moderate `GHSA-7cfw-w2rf-f3jc`: квадратичный сканер атрибутов в `XMLValidator.validate()`/`XMLParser.parse(xml, true)`. | Low исправлен в 5.12.0; Moderate — в 5.12.1. | S4TK `xml-dom@0.2.6` вызывает `parser.parse(xml)` без validation flag и не задает `stopNodes`; эти две конкретные уязвимые ветви не достигнуты проверенным путем парсинга. Переход с 4.x на 5.12.1 major и не разрешен текущим диапазоном `^4.2.5`; override не считать безопасным без upstream совместимости и полного round-trip. |
+| `@s4tk/xml-dom` | 0.2.6 | Moderate — транзитивная запись по цепочке `fast-xml-parser`; отдельного собственного дефекта в advisory нет. | Требуется обновление зависимости на исправленную ветку fast-xml-parser 5.12.1+ и выпуск совместимой версии `xml-dom`. | Используется Combined Tuning XML parser; проверенный путь не вызывает уязвимую validation/stop-node функциональность. Без новой upstream версии или собственного тестированного патча обновление не безопасно. |
+| `@s4tk/models` | 0.6.14 | Moderate — транзитивная запись по цепочке `@s4tk/xml-dom`/`fast-xml-parser`; пакет сам не является первопричиной advisory. | Требуется совместимое обновление нижележащих S4TK packages. | Используется самим runner; риск зависит от обработки XML выше. Нет протестированного безопасного bump, а изменение версий может затронуть Combined Tuning serialization. |
+| `file-type` | 16.5.4 | Moderate `GHSA-5v7r-6r5c-r473`: бесконечный цикл ASF parser-а при malformed zero-size sub-header. | Исправлено в 21.3.1. | Присутствует в image/Jimp dependency chain. Runner не вызывает `file-type` явно; достижимость через внутренний image parsing не воспроизведена и не исключена для других PACKAGE. Переход 16.x→21.x major, требуется совместимый выпуск Jimp/S4TK и отдельные image tests. |
+| `@jimp/core` | 0.22.12 | Moderate — транзитивный `file-type@16.5.4`; `@jimp/core` зависит от `file-type ^16.5.4`. | Нужен upstream выпуск, совместимый с `file-type@21.3.1`, либо отдельный подтвержденный патч. | Runner не вызывает Jimp API явно; уязвимая ASF detection ветвь не была воспроизведена. Не заменять dependency override-ом без image codec tests. |
+| `@jimp/custom` | 0.22.12 | Moderate — наследует `file-type` через `@jimp/core`. | То же, что для `@jimp/core`. | Не вызывается runner-ом напрямую; остается частью dependency tree. Обновление Jimp major line требует проверки S4TK API и всех используемых изображений. |
+| `@s4tk/images` | 0.2.4 | Moderate — image dependency chain приводит к `@jimp/core`/`file-type`. | Требуется совместимый выпуск `@s4tk/images`/Jimp на исправленных версиях. | Есть среди зависимостей `@s4tk/models`; запуск на выбранных PACKAGE не доказал, что любая image detection path недостижима. Не обновлять без image-resource regression tests. |
+
+Не обновлять транзитивные пакеты одной лишь npm override записью. Безопасный вариант появится только после compatible upstream releases или локального минимального patch, проверки API, `npm ci`, тестов known/unknown resources, DATA→XML, image resources, memory и повторной сериализации. В текущем этапе зависимости не изменялись.
+
+#### Безопасность исследовательского runner-а
+
+Runner — отдельный CLI, но **не sandbox и не изоляция от ОС**. Он обрабатывает один выбранный `.package`, не запускает TS4SCRIPT, но не ограничивает размер файла, число ресурсов, суммарный размер распакованных ресурсов, compression ratio, CPU time или RSS. На проверенном DeltaBuild (132 250 ресурсов; 70 MB input) RSS достигал порядка 1.5 GB, повторный parse использовал около 2.5 GB V8 heap, а eager extraction всех tuning записей ранее завершилась OOM при heap 4 GB. Это экспериментально подтверждает риск чрезмерной памяти на легитимном пакете; поведение для специально сформированного compression bomb не тестировалось.
+
+Собственный `readCombinedPayloadKinds()` проверяет DBPF signature/version, границы некоторых header/index reads и bounds выбранных Combined payloads. Он не является полным валидатором индекса: не проверяет все overlaps, все resource ranges, согласованность каждого declared decompressed size и общий allocation budget. Дальше пакет передается S4TK с `recoveryMode: true`; это режим восстановления, а не гарантия безопасной обработки malformed input. Неправильный input может быть отвергнут, вызвать исключение или потребовать чрезмерных ресурсов; memory safety/DoS testing для произвольных файлов не выполнялось.
+
+Дополнительные наблюдения:
+
+- Никакие `.ts4script` не выполняются. Runner отказывает по расширению; переименование файла только обходит этот UX guard, но `.package` parser не является script runtime и не запускает его содержимое.
+- Input canonicalize-ится через `realpathSync`, но файл читается по пути несколько раз: локальная подмена между reads создает TOCTOU риск.
+- Output boundary проверяется лексически через `path.relative`; symlink в одном из родительских компонентов output path может перенаправить запись. Для новых output файлов установлен `wx`, но это не заменяет canonical path validation.
+- `engines.node` требует `>=18.16.0`, тогда как runtime guard проверяет только Node major `<18`; Node `18.0–18.15` может ошибочно пройти guard.
+- Ошибки header/index в части проверок явные, но полного набора malformed DBPF fixtures и resource-count/size fuzz tests нет. Никакого RCE, исполнения пользовательского кода или записи в оригинальный PACKAGE в проверенных сценариях не обнаружено.
+
+До интеграции с недоверенными файлами рекомендуется: отдельный worker/process с OS memory limit и hard timeout; initial package cap 512 MiB; per-resource decompressed cap 128 MiB; aggregate decompressed cap 1–2 GiB; лимит количества ресурсов (например, 250 000, выше проверенных 132 250 с запасом); проверка arithmetic overflow, DBPF index/resource bounds, overlaps, declared sizes и compression ratio до allocation; один open file descriptor/immutable input snapshot; canonicalize output parent после создания и запрет symlink escape. Эти цифры — предлагаемые стартовые ограничения, не подтвержденный форматный стандарт; их нужно проверить на более широком наборе легитимных game/mod PACKAGE. Не выполнять parser в API/UI process и не полагаться на `--max-old-space-size` как на hard RSS cap.
 
 ### Пользовательские Mods: отдельный источник
 
@@ -99,6 +131,20 @@ README заявляет лицензию **CC BY 4.0**. Это позволяе�
 Связь Trait → Buff в проверенном примере задается полем `<L n="buffs"><U><T n="buff_type">39879</T></U></L>`; значение `39879` сопоставляется с `s="39879"` записи Buff. Другие ссылки могут быть представлены как `<r x="...">`, которые разрешаются через индексированные узлы в `<g>`. Поэтому нельзя сводить все ссылки к одному виду или считать любое значение `T` текстом.
 
 S4TK описывает Combined Tuning как контейнер, где тип отдельного tuning выводится из имени узла `<R>`, а группа совпадает с группой Combined Tuning ресурса. Для этого локального контейнера group равен `0`. Таблица типов S4TK содержит Trait `0xCB5FDDC7`, Buff `0x6017E896`, Combined Tuning `0x62E94D38`, SimData `0x545AC67A` и STBL `0x220557DA`. Эти сведения подтверждают чтение выбранных примеров, но сами по себе не доказывают правила генерации произвольных mod instance IDs.
+
+#### Проверка сохранности Combined Tuning DATA → XML
+
+Runner сравнивает хэш нормализованного XML DOM, группы и число tuning-записей для Combined Tuning, полученного из исходного PACKAGE, и того же ресурса после `write → read`, а затем после второго цикла. На локальном DeltaBuild `DATA v0x0101` распознается по DBPF payload, S4TK строит из него DOM и записывает ресурс как XML; повторное чтение XML дает тот же normalized XML hash, группы и счетчики Trait/Buff. Тем самым подтверждается стабильность **представленной в DOM структуры**, которую эта версия S4TK декодировала и затем сериализовала. Хэш вычисляет тот же S4TK, а не независимый декодер.
+
+Это не является доказательством полного семантического равенства исходных бинарных bytes и XML или гарантией lossless round-trip:
+
+- XML не хранит исходное DATA-кодирование, бинарные offsets, layout и служебные таблицы; после сериализации восстановить исходный DATA payload невозможно.
+- Конвертер строит XML из распознанных им таблиц/ссылок. Поля и таблицы DATA, которые не входят в используемое представление, не проверены на сохранение; неизвестный `DataType` может привести к ошибке вместо переноса как неизвестного поля.
+- Любые элементы/атрибуты, которые успешно представлены в DOM и переживают конвертер, участвуют в normalized hash, но это не охватывает данные, не попавшие в DOM. Проверка не сопоставляет все исходные поля DATA с независимым XML oracle.
+- Комментарии требуют отдельной `commentMap` при некоторых путях extraction/serialization. Вызов `CombinedTuningResource.from()` в runner-е не передает такую карту, поэтому сохранность исходных комментариев в общем случае не гарантируется.
+- Повторная сериализация проверяет устойчивость одного и того же parser/converter/writer, а не корректность всех известных и неизвестных полей. Upstream fixture-тесты S4TK подтверждают отдельные примеры DOM-конверсии, но не закрывают эти ограничения для локального Delta ресурса.
+
+Итог: говорить можно о проверенной повторной читаемости и стабильности нормализованного DOM на выбранном локальном ресурсе. Нельзя называть DATA→XML преобразование lossless или использовать его как гарантию сохранения неизвестных бинарных данных. При DBPF-интеграции это преобразование должно быть явным изменением формата, с исходным resource provenance и предупреждением/блокировкой для round-trip workflows, где важно сохранить DATA.
 
 ### STBL и Resource Key
 
@@ -127,7 +173,25 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 
 Проверенные STBL: English `220557DA:00000000:0054935F2685AD48` и Russian `220557DA:00000000:1254935F2685AD48` из `Strings_ENG_US.package` и `Strings_RUS_RU.package`. После распаковки ресурсы имеют сигнатуру `STBL`, версию `5`, UTF-8 строки и 32-битные ключи. Поля `display_name`, `trait_description`, `buff_name` и `buff_description` указывают на ключи, а не хранят локализованный текст внутри tuning. Для выбранной пары Savant подтверждены ключи Trait `0x1C036383`, `0x974013BD` и Buff `0xD3173493`, `0x3B86D83C`; все четыре присутствуют и в English, и в Russian STBL.
 
-Форматный payload STBL отделен от DBPF-сжатия. В проверенном ресурсе STBL v5 заголовок имеет 21 байт; строки записываются с 32-битным ключом, нулевым флагом и 16-битной длиной UTF-8. Поле общей длины считает байты строк плюс один на запись; все 58 467 записей English STBL имели нулевые flags, уникальные ключи и нулевой reserved field. В `sims4/strings/stbl.py` реализованы reader/writer этой полезной нагрузки; модуль не открывает DBPF. Одиннадцать unit tests покрывают пустую строку, границу `0xFFFF` UTF-8 bytes для ASCII и Unicode, отказ при `0x10000`, форматные токены, повторный parse/serialize, поврежденные заголовки файла/записей, reserved bytes, внутреннее сжатие, несовпадение `string_length` и количества записей. Сериализация не менялась. Также выполнялось in-memory чтение локальных English/Russian STBL.
+Форматный payload STBL отделен от DBPF-сжатия. В проверенном ресурсе STBL v5 заголовок имеет 21 байт; строки записываются с 32-битным ключом, нулевым флагом и 16-битной длиной UTF-8. Поле общей длины считает байты строк плюс один на запись; все 58 467 записей English STBL имели нулевые flags, уникальные ключи и нулевой reserved field. В `sims4/strings/stbl.py` реализованы reader/writer этой полезной нагрузки; модуль не открывает DBPF. Сериализация не менялась. Также выполнялось in-memory чтение локальных English/Russian STBL.
+
+Полный набор из 11 тестов `tests/test_stbl.py` и их проверяемые сценарии:
+
+| Тест | Сценарий и утверждение |
+|---|---|
+| `test_round_trip_utf8_and_empty_values` | ASCII, кириллица и пустая строка сериализуются в заданную бинарную структуру и читаются обратно. |
+| `test_round_trip_maximum_utf8_entry_length` | ASCII и Unicode ровно по `0xFFFF` UTF-8 bytes; повторный parse/serialize дает те же entries и bytes. |
+| `test_round_trip_format_tokens_without_interpreting_them` | `{0}`, `%s`, `%%1$s`, `{name}` и XML-подобный текст остаются непрозрачными строковыми значениями при round-trip. |
+| `test_rejects_unsupported_header_and_entry_flags` | Версия 4 вызывает `Unsupported STBL version`; ненулевой entry flag вызывает `unsupported flags`. |
+| `test_rejects_truncated_file_header` | Payload короче 21-byte header вызывает `header is truncated`. |
+| `test_rejects_nonzero_reserved_header_bytes` | Мутация reserved byte вызывает `reserved header bytes`. |
+| `test_rejects_internal_compression_flag` | Ненулевой флаг внутреннего сжатия вызывает `Internally compressed`. |
+| `test_rejects_mismatched_string_length` | Измененное aggregate `string_length` вызывает `string length does not match`. |
+| `test_rejects_entry_count_mismatch` | Заявленное число записей больше помещающегося payload вызывает `entry count exceeds`. |
+| `test_rejects_malformed_entry_headers` | Данные сконструированы так, чтобы пройти предварительную проверку count и оборвать header второй записи; отдельно неверная длина value вызывает `value is truncated`. |
+| `test_rejects_invalid_entries_and_trailing_data` | Лишний byte, invalid UTF-8, duplicate key и строка длинее `uint16` каждый приводят к ожидаемой ошибке; ошибки проверяются по тексту, а не только по типу исключения. |
+
+`python3 -m unittest discover -s tests -v` подтверждает 11/11 успешных тестов. Ранее заголовок отдельной записи проверялся обрезанным одиночным entry, но срабатывала более ранняя проверка количества; тест исправлен на двух-entry payload, чтобы фактически дойти до ошибки truncated entry header.
 
 Поля `icon` ссылаются на отдельный PNG Resource Key; другие игровые поля могут ссылаться на аудио и иные ресурсы. Эти payload не нужны, чтобы разобрать структуру tuning, SimData и STBL, но могут потребоваться игре для соответствующей функции/отображения. В репозитории сохраняются только синтетические тесты и метаданные ключей, не извлеченные ресурсы и не тексты EA.
 
@@ -164,23 +228,43 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 - Локальный build `1.130.87.1220`, выбранная Trait/Buff/SimData/STBL структура и Combined Tuning одного TGI в FullBuild XML и Delta DATA; исходники игры и Mods не менялись.
 - Python STBL suite: 11 unit tests проходят, включая требуемые поврежденные заголовки; сериализация не менялась.
 - S4TK 0.6.14 round-trip на FullBuild, DeltaBuild и двух user-mod PACKAGE: сохранение TGI и raw unknown compressed payload на проверенных пакетах, стабильная повторная сериализация, выбранные known-type probes.
-- Combined DATA v`0x0101` парсится и при записи нормализуется в XML; Delta DOM содержит 47 198 tuning records.
+- Combined DATA v`0x0101` парсится, при записи нормализуется в XML, повторно читается и дает прежний normalized DOM hash/группы/счетчики на выбранном локальном ресурсе. Это не доказывает lossless сохранение исходного binary layout, непредставленных полей или комментариев.
 - Пять отдельных пользовательских mod PACKAGE дали описанные выше совпадения candidate hashes; пользовательские PACKAGE не смешивались с original game inputs.
 - Locked S4TK dependency tree установился на macOS ARM64/Node 22.14.0; в установленном дереве не обнаружены native binaries, OS/CPU restrictions или install scripts.
+- Исходники `@s4tk/xml-dom@0.2.6` показывают вызов `XMLParser.parse(xml)` без validation flag/`stopNodes`, поэтому две fast-xml-parser advisory paths не достигнуты в просмотренном XML parsing call path. `file-type` advisory не воспроизводилась через конкретный runner путь.
 
 ### Подтверждено только документацией/исходниками
 
 - FNV-1 variants, ASCII lowercase, optional high-bit OR, InstanceKeyOverride и generated naming описаны в просмотренных Mod Constructor sources; рекомендации по FNV32/FNV64 и high bit расходятся между S4CL tutorials.
 - Node публикует Windows installer; текущие JS dependency manifests не задают OS/CPU restriction. Это обосновывает возможность отдельного теста, но не совместимость S4TK на Windows.
 - Mod Constructor назначает SimData handler для Trait/Buff при экспорте; S4CL tutorial также включает SimData в clone workflow. Это рекомендация инструментов, не runtime-доказательство необходимости.
+- Три upstream GHSA страницы описывают два fast-xml-parser CPU DoS случая и один file-type ASF infinite-loop DoS, с исправлениями соответственно в fast-xml-parser 5.12.0/5.12.1 и file-type 21.3.1. Совместимость этих major upgrades с текущим S4TK graph не доказана.
+- Рекомендованные верхние границы PACKAGE/resource/decompressed data и worker limits в разделе безопасности — предложения для будущей интеграции, не проверенные спецификацией DBPF значения.
 
 ### Гипотезы и ограничения
 
 - DeltaBuild как override над FullBuild согласуется с локальными данными, но runtime precedence не проверена.
 - FNV/hash/high-bit patterns из сторонних mods являются наблюдаемыми кандидатами, а не общей спецификацией; salt, universal override и collision resolution не установлены.
 - SimData рекомендуется включать для экспортируемых Trait/Buff, но возможность/невозможность загрузки без него в игре не проверялась.
-- Windows S4TK/npm/test execution, все известные resource codecs, S4S/game validation и production suitability не подтверждены. S4TK dependency tree имеет 7 npm audit findings и два package manifest без license metadata.
+- Windows S4TK/npm/test execution, все известные resource codecs, S4S/game validation и production suitability не подтверждены. S4TK dependency tree имеет 7 затронутых audit entries и два package manifest без license metadata.
 - Eagerly materializing все Delta tuning через `toTuning()` превысило 4 GiB heap; memory-efficient application behavior не решено.
+- Невалидированный, намеренно malformed DBPF может вызвать чрезмерное потребление памяти/CPU или parser errors; adversarial fuzzing и hard resource limits не проводились.
+
+### Риски, блокирующие DBPF integration/export
+
+- Не установлен безопасный контракт для недоверенных PACKAGE: нет hard limits по input/decompressed size, resource count, compression ratio, CPU/RSS; header/index validation неполная.
+- Не решены совместимые обновления npm dependencies и итоговый license notice review; текущие исправленные upstream версии требуют major-line compatibility tests.
+- S4TK использует значительную память на DeltaBuild; Node/Python process boundary и гарантии worker isolation еще не выбраны.
+- Проверены только ограниченные known-resource probes; не все известные codecs/unknown structures подтверждены.
+- DATA `0x0101` нормализуется в XML с устойчивым DOM на выбранном ресурсе, но непредставленные бинарные данные/комментарии не гарантированы.
+- Windows, Sims 4 Studio и in-game validation отсутствуют; нельзя заявлять готовый portable writer или совместимый output.
+
+### Риски, не блокирующие дальнейшую macOS-first разработку
+
+- Windows environment отсутствует: это не блокирует core work на macOS, но Windows clean install/build/test остается обязательным перед релизом.
+- DBPF и DATA→XML ограничения блокируют соответствующий package/export functionality, но не JSON project storage, format-independent services или локальный UI.
+- Неизвестные правила новых Instance ID/overrides/collisions блокируют только генератор ключей и ресурсный export; типизированное хранение уже заданных Resource Keys возможно.
+- Runtime необходимость SimData и Delta precedence блокируют только автоматические game-data/export decisions; их можно представлять как unresolved provenance-aware metadata.
 
 ## Нерешенные вопросы и условия перехода к реализации
 
@@ -188,12 +272,13 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 - Какие Trait/Buff доступны без DLC и подтверждается ли отсутствие DLC-зависимостей у выбранной пары в runtime?
 - Подтвердить в игре load order FullBuild/DeltaBuild, runtime необходимость SimData и преобразованный DATA Combined Tuning.
 - Установить per-type instance ID rules, hashing/seed/high-bit conventions, override behavior и collision diagnostics на проверенных fixtures; генератор пока запрещен.
-- Запустить Windows `npm ci` и runner на Windows; проверить известные codecs за пределами выбранных probes, dependency advisories/licenses и приемлемость Node/Python integration.
+- Перед DBPF integration: пересмотреть npm findings, проверить совместимые dependency updates, установить input limits/worker isolation, расширить known-codec tests и проверить Node/Python integration.
+- Windows `npm ci`, runner, сборка и smoke tests обязательны для near-final/final release gate после macOS validation; отсутствие Windows в исследовательской среде не блокирует начало общего project core.
 - Проверить STBL locale/language conventions на большем наборе реальных локалей; текущий parser/writer ограничен проверенным STBL v5 payload.
 - Подтверждает ли текущий официальный Sims 4 Studio workflow возможность независимой проверки всех нужных ресурсов? Публичный API не найден.
 - Какие версии PySide6/Pydantic/lxml/Pillow/PyInstaller дают воспроизводимые сборки для macOS и Windows (включая Apple Silicon и Windows x64)?
 
-До закрытия пунктов по игровым ресурсам и PACKAGE можно писать безопасный application/domain каркас и тесты общих моделей, но нельзя обещать экспорт рабочего мода.
+**Статус перехода:** технического основания блокировать начало общего project core на macOS больше нет; следующий этап может реализовывать локально сохраняемый проект и форматонезависимые сервисы без генерации игровых ресурсов. Неразрешенные Resource Key, SimData, Delta priority и DBPF вопросы блокируют только соответствующие генераторы/export claims. Windows остается обязательным до выпуска приложения, не ранним gate для macOS разработки.
 
 ## Список источников
 
@@ -218,6 +303,8 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 - [S4TK models — MIT license text](https://github.com/sims4toolkit/models/blob/main/LICENSE)
 - [S4TK Combined Tuning resource](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/combined-tuning/combined-tuning-resource.ts)
 - [S4TK Combined Tuning extraction](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/combined-tuning/serialization/extract-tuning.ts)
+- [S4TK Combined Tuning DATA/XML conversion](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/combined-tuning/serialization/convert-combined-binary-to-xml.ts)
+- [S4TK XML DOM parser](https://github.com/sims4toolkit/xml-dom/blob/c76df57e6c60d7eefbfd35c3b3fb6af919f1971b/src/lib/nodes.ts)
 - [S4TK DATA/SimData parser](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/abstracts/data-resource.ts)
 - [S4TK STBL reader](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/stbl/serialization/read-stbl.ts)
 - [S4TK STBL writer](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/stbl/serialization/write-stbl.ts)

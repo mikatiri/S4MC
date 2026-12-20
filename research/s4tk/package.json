@@ -1,7 +1,7 @@
 {
   "name": "s4mc-s4tk-research",
   "private": true,
-  "description": "Reproducible, isolated DBPF round-trip research for S4MC",
+  "description": "Reproducible, research-only DBPF round-trip CLI for S4MC",
   "engines": {
     "node": ">=18.16.0"
   },

@@ -1,5 +1,9 @@
 # Журнал работ — техническая проверка STBL, S4TK и Resource Keys
 
+> Снимок завершения предыдущего исследовательского этапа. Более поздние
+> выводы о DATA→XML сохранности, npm audit, runner safety и macOS-first
+> последовательности приведены в [контрольной проверке](./2026-12-20-control-review.md).
+
 - **Дата:** 20 декабря 2026
 - **Объем:** завершить исследовательские проверки без GUI, моделей приложения, редакторов и генераторов.
 - **Исходный build игры:** The Sims 4 `1.130.87.1220`.
@@ -83,3 +87,12 @@ FullBuild checkpoint RSS достигал около 1.22 GiB в повторн�
 - `node --check research/s4tk/validate-package.cjs` — успешно.
 - `npm ci --prefix research/s4tk` — успешно по lockfile; npm сообщил те же 7 audit findings.
 - Проверены локальные Markdown-ссылки в семи обновленных документах; `git diff --check` прошел.
+
+## Актуализация — контроль сохранности и macOS-first
+
+- DATA→XML подтверждена как стабильное представление DOM после двух повторных циклов, а не lossless conversion. Не доказано сохранение binary layout, полей вне XML DOM и комментариев без comment map.
+- npm audit ранее сообщил 7 affected package entries (1 low, 6 moderate) по трем уникальным upstream advisories. Конкретные версии, severity, fixes, runner reachability и совместимость обновления перечислены в `docs/TECHNICAL_RESEARCH.md`. Зависимости не обновлялись. В текущей shell-среде `node`/`npm` отсутствуют, поэтому audit не повторялся.
+- Исследовательский runner — не sandbox; у него нет пределов input/decompressed size, resource count, compression ratio, CPU или RSS. Риски symlink path escape, duplicate input read/TOCTOU, неполной DBPF index validation и Node 18.0–18.15 guard mismatch записаны отдельно.
+- STBL suite по-прежнему включает 11 тестов. Негативная проверка truncated entry header исправлена так, чтобы пройти preliminary count check и фактически упасть на header второй записи; точные error messages проверяются там, где сценарии позволяют. `python3 -m unittest discover -s tests -v` — 11/11 pass.
+- Windows не тестировалась и не объявляется совместимой. Roadmap требует Windows clean install/test/build/smoke test на near-final версии после прохождения macOS проверки.
+- Начало общего format-independent core на macOS больше не блокируется исследовательскими вопросами. Нерешенные DBPF, Resource Key, SimData и runtime вопросы блокируют только соответствующие генераторы/export adapters; core в рамках этой контрольной записи не создавался.
