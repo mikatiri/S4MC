@@ -1,6 +1,6 @@
 # Архитектура S4MC
 
-Статус: предварительная архитектура после первого исследования
+Статус: архитектура уточнена после read-only проверки The Sims 4 `1.130.87.1220`; DBPF export остается открытым
 Дата: 20 декабря 2026 года
 Исходные требования: [Техническое задание](../Техническое_задание.md)
 Выводы и ограничения исследования: [TECHNICAL_RESEARCH.md](./TECHNICAL_RESEARCH.md)
@@ -43,7 +43,7 @@ JSON, SQLite       XML, STBL, Resource Key, DBPF
 2. Application координирует загрузку, сохранение, проверку и сборку; он не содержит Qt-кода.
 3. Domain содержит типизированные модели, ID, Resource Key и правила связей без зависимости от UI и DBPF.
 4. Storage сохраняет переносимый проект в JSON и индексирует общие локальные сведения через SQLite.
-5. Sims 4 adapters изолируют известные форматы. Каждый формат имеет отдельные encoder/decoder и fixtures.
+5. Sims 4 adapters изолируют известные форматы. Каждый формат имеет отдельные encoder/decoder и fixtures; Combined Tuning может быть XML или DATA, SimData — отдельный DATA-ресурс.
 6. Validation возвращает сообщения `Error`, `Warning`, `Info` со стабильной ссылкой на элемент/ресурс.
 7. Экспорт — отдельный pipeline: snapshot проекта → validate → генераторы ресурсов → package adapter → повторное чтение/проверка результата.
 
@@ -57,6 +57,7 @@ storage/              JSON project repository, SQLite index, backups
 sims4/
   tuning/             verified tuning abstractions and serializers
   strings/            verified STBL model and serializer
+  simdata/            typed SimData schema/resource adapter
   resources/          TGI identifiers and local resource catalog
   dbpf/               selected, tested package adapter; currently undecided
 validators/           project, reference, XML and resource validation
@@ -105,9 +106,11 @@ worklog/              dated record of completed user requests
 
 ### Resource Key и локализация
 
-Логическое значение Resource Key — типизированный кортеж `type`, `group`, `instance`; hex/decimal отображение — граница конкретного формата. Ширина, hash алгоритм, salt, byte order и serialization contract должны быть подтверждены fixtures до реализации генератора.
+Логическое значение Resource Key — типизированный кортеж `type:uint32`, `group:uint32`, `instance:uint64`; для DBPF-поля эти ширины подтверждены локальными индексами. Для отдельных tuning из Combined Tuning тип выводится по имени `<R>`, group совпадает с group контейнера, а instance берется из `s` записи. Новые instance IDs, hashing/salt, byte order writer и collision handling остаются неподтвержденными.
 
-Строки имеют локаль, стабильный внутренний ключ и игровые string-table identifiers только после подтверждения формата STBL. Генератор STBL не должен принимать неподтвержденные defaults.
+STBL v5 подтвержден на локальных English/Russian ресурсах: ключ строки — uint32, значение — UTF-8. Локаль задается отдельным STBL Resource Key; внутренний ключ проекта не должен зависеть от перевода. Реализованный payload codec не читает DBPF и не определяет locale самостоятельно.
+
+Combined Tuning — контейнер с отдельными tuning-записями под `<R n="trait">`/`<R n="buff">`; shared `<r x>` ссылаются на узлы `<g>`, а `T` может содержать значения/ID других tuning, например `buff_type`. Экспорт должен строить явный граф ресурсов и не трактовать все ссылки как вложенные объекты. SimData — отдельный `DATA` ресурс со схемой полей, но необходимость включать SimData в пользовательский export пока не доказана.
 
 ### Состояние ручного tuning
 
@@ -127,6 +130,7 @@ XML-resource хранит исходный текст, его происхожд
 
 - `TuningSerializer`: typed resource ↔ XML text только для проверенных типов.
 - `StblSerializer`: localization model ↔ STBL bytes после проверки формата.
+- `SimDataReader`: typed SimData schema/resource inspection; writer не добавлять до проверки потребности и round-trip.
 - `PackageWriter`: add resources, write package, reopen/read back. Не реализуется до выбора DBPF библиотеки или завершения отдельного исследования.
 
 Ошибки не маскируются. Сервис возвращает diagnostics либо поднимает типизированную ошибку, а UI показывает ее пользователю. «Успешная» заглушка или пустой PACKAGE недопустимы.
@@ -186,6 +190,9 @@ XML-resource хранит исходный текст, его происхожд
 | Модели отдельных типов и application services | Принято | Соответствует ТЗ и сохраняет независимость от GUI/форматов. |
 | Проект в JSON, SQLite только для индекса/настроек | Принято | Проект переносим между компьютерами. |
 | Сначала локальное подтверждение игровых форматов | Принято | Общедоступных материалов недостаточно для безопасной генерации. |
+| STBL v5 payload reader/writer | Реализован и unit-tested | Заголовок, UTF-8, длины и ключи подтверждены на локальных English/Russian ресурсах; пакетная компрессия отделена. |
+| Combined Tuning XML/DATA reader | Открыто | В установленном build встречаются оба представления одного TGI; обработка patch precedence и binary DATA round-trip еще не реализована. |
+| SimData export policy | Открыто | SimData найден для проверенных Trait/Buff, но необходимость его включения в пользовательские mods не подтверждена. |
 | Выбор библиотеки DBPF/PACKAGE | Открыто | Кандидаты либо неполные, не подходят для целевой платформы, либо требуют дополнительной проверки лицензии. |
 | XML unknown-node round-trip | Открыто для реализации | Нельзя допустить потери пользовательских конструкций. |
 | Поддерживаемая версия игрового Python | Открыто | ТЗ указывает 3.7, но актуальная версия runtime не проверена. |

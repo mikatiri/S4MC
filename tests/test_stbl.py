@@ -1,0 +1,76 @@
+import struct
+import unittest
+
+from sims4.strings.stbl import (
+    STBLFormatError,
+    StringTableEntry,
+    parse_stbl,
+    serialize_stbl,
+)
+
+
+class STBLTests(unittest.TestCase):
+    def test_round_trip_utf8_and_empty_values(self) -> None:
+        entries = (
+            StringTableEntry(0x12345678, "Label"),
+            StringTableEntry(0x90ABCDEF, "Пример"),
+            StringTableEntry(0x00000001, ""),
+        )
+        total_string_length = sum(
+            len(entry.value.encode("utf-8")) + 1 for entry in entries
+        )
+
+        expected = bytearray(
+            struct.pack(
+                "<4sHBQ2sI",
+                b"STBL",
+                5,
+                0,
+                3,
+                b"\x00\x00",
+                total_string_length,
+            )
+        )
+        for entry in entries:
+            value = entry.value.encode("utf-8")
+            expected.extend(struct.pack("<IBH", entry.key, 0, len(value)))
+            expected.extend(value)
+
+        payload = serialize_stbl(entries)
+        self.assertEqual(payload, bytes(expected))
+        self.assertEqual(parse_stbl(payload), entries)
+
+    def test_rejects_unsupported_header_and_entry_flags(self) -> None:
+        payload = bytearray(serialize_stbl((StringTableEntry(1, "value"),)))
+
+        invalid_version = bytearray(payload)
+        struct.pack_into("<H", invalid_version, 4, 4)
+        with self.assertRaises(STBLFormatError):
+            parse_stbl(invalid_version)
+
+        invalid_flags = bytearray(payload)
+        invalid_flags[21 + 4] = 1
+        with self.assertRaises(STBLFormatError):
+            parse_stbl(invalid_flags)
+
+    def test_rejects_invalid_entries_and_trailing_data(self) -> None:
+        payload = serialize_stbl((StringTableEntry(1, "value"),))
+        with self.assertRaises(STBLFormatError):
+            parse_stbl(payload + b"\x00")
+
+        invalid_utf8 = bytearray(
+            struct.pack("<4sHBQ2sI", b"STBL", 5, 0, 1, b"\x00\x00", 2)
+        )
+        invalid_utf8.extend(struct.pack("<IBH", 1, 0, 1))
+        invalid_utf8.extend(b"\xff")
+        with self.assertRaises(STBLFormatError):
+            parse_stbl(invalid_utf8)
+
+        with self.assertRaises(STBLFormatError):
+            serialize_stbl((StringTableEntry(1, "same"), StringTableEntry(1, "key")))
+        with self.assertRaises(STBLFormatError):
+            serialize_stbl((StringTableEntry(1, "x" * 0x10000),))
+
+
+if __name__ == "__main__":
+    unittest.main()

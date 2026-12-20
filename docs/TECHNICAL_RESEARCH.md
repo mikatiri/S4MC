@@ -1,13 +1,13 @@
 # Техническое исследование S4MC
 
 Дата исследования: 20 декабря 2026 года
-Область: материалы, перечисленные в ТЗ, доступные открытые проекты, форматы и стек MVP.
+Область: материалы, перечисленные в ТЗ, доступные открытые проекты, локальные игровые ресурсы, форматы и стек MVP.
 
 ## Краткий вывод
 
-Архитектурный каркас можно спроектировать, но подтвержденных оснований сразу писать генератор игровых Trait/Buff tuning и DBPF/PACKAGE пока нет. Репозиторий на момент начала работы содержал только техническое задание. Установочные файлы игры, готовые PACKAGE и контрольные примеры в рабочем каталоге отсутствовали.
+Локальная установка The Sims 4 найдена и проверена только на чтение; версия `1.130.87.1220`. На реальных ресурсах подтверждены структура Combined Tuning, примеры Trait/Buff, связанные SimData, STBL v5, ключи локализации и части TGI. Извлеченные игровые bytes в репозиторий не добавлялись.
 
-Главное ограничение: открытые исходники стороннего редактора показывают архитектурные приемы и конкретные пути экспорта, но не заменяют проверку игрового ресурса в актуальной версии игры. До появления локально извлеченных примеров нельзя объявлять XML-шаблон или пакет корректным. Игровые ресурсы EA не следует включать в распространяемый репозиторий или библиотеку S4MC.
+Это подтверждает чтение исследованных форматов, но не готовность экспорта: DBPF writer, приоритеты переопределений Combined Tuning, генерация новых instance keys и обязательность SimData для пользовательских ресурсов остаются отдельными проверками. Игровые ресурсы EA не следует включать в распространяемый репозиторий или библиотеку S4MC.
 
 ## Проведенная проверка
 
@@ -47,7 +47,7 @@ README заявляет лицензию **CC BY 4.0**. Это позволяе�
 
 | Проект | Что подтверждено просмотренными материалами | Ограничения для MVP |
 |---|---|---|
-| [Sims4Tools / s4pe](https://github.com/s4ptacle/Sims4Tools) | Открытый C# solution с s4pe и наборами `s4pi`/resource wrappers; на него ссылается README `s4pi-reforged`. | В корне репозитория не обнаружен LICENSE; текущая поддержка Sims 4, запись произвольных ресурсов и условия повторного использования не подтверждены. |
+| [Sims4Tools / s4pe](https://github.com/s4ptacle/Sims4Tools) | Открытый C# solution с s4pe и наборами `s4pi`/resource wrappers. В `README` и `s4pi/gpl-3.0.txt` указана GNU GPL v3. | Текущая поддержка Sims 4, запись произвольных ресурсов, кроссплатформенность и возможность использования в приложении требуют отдельной проверки. |
 | [S4Py](https://github.com/thequux/s4py) | Python-проект содержит `DbpfPackage`; README говорит о просмотре пакетов и сборке из дерева loose resources. | README сам называет проект ранним и ограниченным; LICENSE в просмотренном корне отсутствует. Не выбирать без проверки версий формата, тестов и прав. |
 | [s4pi-reforged](https://github.com/HrBingR/s4pi-reforged) | Rust; README заявляет merge/unmerge PACKAGE, extraction thumbnails, совместимость с пакетами S4S и поддержку Windows/Linux. LICENSE — GNU GPL v3. | README говорит, что Mac support запланирован. Инструмент ориентирован на объединение/разъединение, не подтвержден как библиотека генерации произвольных DBPF ресурсов. GPL и отдельный исполняемый процесс требуют отдельного лицензионного/архитектурного решения. |
 | [s4penguin](https://github.com/CptKirklnd/s4penguin) | Небольшая Python-переимплементация, README заявляет Python 3.14+, в `lib` есть Package/refpack модули. | README помечает extraction как незавершенный, изменение/создание и тесты — как TODO; LICENSE не обнаружен. Не подходит как проверенная основа. |
@@ -59,19 +59,43 @@ README заявляет лицензию **CC BY 4.0**. Это позволяе�
 
 ### XML Tuning для Trait и Buff
 
-Исходник `Trait.cs` в Mod Constructor подтверждает, что его экспорт использует tuning-объект класса `Trait`, instance type `trait`, модуль `traits.traits`, SimData handler и поле `buff_type` в tuning traits. `Buff.cs` делегирует фактический экспорт SharedBuffTuner. Это наблюдения об экспортере Mod Constructor, не самостоятельная спецификация схемы игры.
+#### Локальная установка и версия
 
-В доступных материалах не найден актуальный полный набор vanilla XML + соответствующих SimData для Trait и Buff, версия игры которого однозначно зафиксирована и проверена. Также не получено локальное подтверждение того, как текущий runtime трактует конкретные поля и DLC-ссылки.
+- Установленная игра: `/Applications/EA Games/The Sims 4.app`.
+- Версия в `Documents/Electronic Arts/The Sims 4/GameVersion.txt`: `1.130.87.1220`; значение совпадает с `packversion` в `Contents/Delta/EP21/Version.ini`.
+- Заголовки/индексы DBPF и выбранные payload в `Contents/Data/Client`, `Contents/Data/Simulation` и `Contents/Delta` читались локально; файлы игры и каталоги пользователя не изменялись, извлеченные bytes не сохранялись.
+- Архивы имеют DBPF v2.1. Ресурсы и их TGI исследовались in-memory; извлеченные payload не сохранялись в репозитории.
 
-**Решение:** не добавлять в S4MC встроенные «готовые» Trait/Buff XML на основании догадок или названий полей из чужого редактора. Следующий этап исследования — получить у пользователя путь к установленной игре/разрешение на локальный индекс либо test fixtures из легально доступной установки, выбрать известные vanilla ресурсы и сверить экспорт через Sims 4 Studio и игру.
+#### Combined Tuning и структура записей
+
+В `SimulationFullBuild0.package` найден Combined Tuning `62E94D38:00000000:F1352E740C4710BA` с XML root `<combined>`. В `SimulationDeltaBuild0.package` есть ресурс с тем же TGI, но payload начинается с `DATA` и имеет версию `0x101`. Это подтверждает, что декодеру нужны как минимум оба представления, а не только отдельные XML-файлы.
+
+В Combined Tuning XML ресурсы сгруппированы по `<R n="trait">` и `<R n="buff">`. Пример записи использует `<I c="Trait" i="trait" m="traits.traits" n="trait_Savant" s="39880">`; связанный Buff — `<I c="Buff" i="buff" m="buffs.buff" n="Buff_Trait_Savant" s="39879">`. Атрибуты `c`, `i`, `m`, `n` и `s` несут разные сведения: класс, тип tuning, модуль, игровое имя и instance ID.
+
+Связь Trait → Buff в проверенном примере задается полем `<L n="buffs"><U><T n="buff_type">39879</T></U></L>`; значение `39879` сопоставляется с `s="39879"` записи Buff. Другие ссылки могут быть представлены как `<r x="...">`, которые разрешаются через индексированные узлы в `<g>`. Поэтому нельзя сводить все ссылки к одному виду или считать любое значение `T` текстом.
+
+S4TK описывает Combined Tuning как контейнер, где тип отдельного tuning выводится из имени узла `<R>`, а группа совпадает с группой Combined Tuning ресурса. Для этого локального контейнера group равен `0`. Таблица типов S4TK содержит Trait `0xCB5FDDC7`, Buff `0x6017E896`, Combined Tuning `0x62E94D38`, SimData `0x545AC67A` и STBL `0x220557DA`. Эти сведения подтверждают чтение выбранных примеров, но сами по себе не доказывают правила генерации произвольных mod instance IDs.
 
 ### STBL и Resource Key
 
-ТЗ корректно задает логические части Resource Key как Type, Group и Instance; для данных проекта их следует хранить раздельными типизированными полями. В просмотренных источниках не удалось подтвердить достаточную для записи спецификацию байтового представления актуального Resource Key или STBL, правила language IDs, кодировки, флаги, salt/hash и edge cases.
+На выбранных ресурсах подтвержден логический TGI-кортеж `type:uint32`, `group:uint32`, `instance:uint64`. Для записей внутри Combined Tuning тип и группа восстанавливаются по контейнеру/узлу `<R>`, а `s` задает наблюдаемый instance ID. Для генерации новых ID, FNV hashing/salt и коллизий требуется отдельная проверка.
 
-README Mod Constructor описывает собственную стратегию FNV32 для instance keys и отмечает риск FNV64 в контексте этого проекта. Это не универсальная гарантия уникальности или правило игры, поэтому алгоритм генерации S4MC не фиксировать до тестов на известных ресурсах. Существование `s4pi.StblResource.dll` также не доказывает пригодность ее лицензии.
+Примеры ключей из `SimulationDeltaBuild0.package`:
 
-**Решение:** на стадии доменной модели определить только контракт и тестируемые операции; wire format и генератор отложить до проверки локальных оригинальных STBL/Resource Keys и сопоставления их в S4S.
+| Ресурс | Type | Group | Instance |
+|---|---:|---:|---:|
+| Trait `trait_Savant` | `CB5FDDC7` | `00000000` (группа Combined Tuning) | `0000000000009BC8` |
+| Buff `Buff_Trait_Savant` | `6017E896` | `00000000` (группа Combined Tuning) | `0000000000009BC7` |
+| SimData Trait | `545AC67A` | `005FDD0C` | `0000000000009BC8` |
+| SimData Buff | `545AC67A` | `0017E8F6` | `0000000000009BC7` |
+
+У SimData отдельный TGI; у примеров совпадает instance с `s` соответствующего tuning. Payload SimData имеет шаблон `DATA` v`0x101`, таблицы и типизированную схему: например, поля `display_name`/`trait_description` используют LocalizationKey, `icon` — ResourceKey, а списки — Vector. SimData полезен для проверки схемы и связи ресурсов; обязательность его экспорта для новых пользовательских Trait/Buff по этому исследованию не установлена.
+
+Проверенные STBL: English `220557DA:00000000:0054935F2685AD48` и Russian `220557DA:00000000:1254935F2685AD48` из `Strings_ENG_US.package` и `Strings_RUS_RU.package`. После распаковки ресурсы имеют сигнатуру `STBL`, версию `5`, UTF-8 строки и 32-битные ключи. Поля `display_name`, `trait_description`, `buff_name` и `buff_description` указывают на ключи, а не хранят локализованный текст внутри tuning. Для выбранной пары Savant подтверждены ключи Trait `0x1C036383`, `0x974013BD` и Buff `0xD3173493`, `0x3B86D83C`; все четыре присутствуют и в English, и в Russian STBL.
+
+Форматный payload STBL отделен от DBPF-сжатия. В проверенном ресурсе STBL v5 заголовок имеет 21 байт; строки записываются с 32-битным ключом, нулевым флагом и 16-битной длиной UTF-8. Поле общей длины считает байты строк плюс один на запись; все 58 467 записей English STBL имели нулевые flags, уникальные ключи и нулевой reserved field. В `sims4/strings/stbl.py` реализованы reader/writer этой полезной нагрузки; модуль не открывает DBPF и проверяется синтетическими unit tests, а также in-memory чтением локальных English/Russian STBL.
+
+Поля `icon` ссылаются на отдельный PNG Resource Key; другие игровые поля могут ссылаться на аудио и иные ресурсы. Эти payload не нужны, чтобы разобрать структуру tuning, SimData и STBL, но могут потребоваться игре для соответствующей функции/отображения. В репозитории сохраняются только синтетические тесты и метаданные ключей, не извлеченные ресурсы и не тексты EA.
 
 ## Стек и совместимость
 
@@ -95,17 +119,19 @@ README Mod Constructor описывает собственную стратег�
 2. **Mod Constructor 5:** исходники открыты для чтения на GitHub, но LICENSE в корне просмотренного репозитория не обнаружен. Не копировать код, XML, DLL и не предполагать разрешение на распространение.
 3. **Sims 4 Studio:** исходники/API не получены. Не декомпилировать и не использовать неподтвержденный протокол; использовать программу только как независимый инструмент создателя.
 4. **Sims4CommunityLibrary:** README заявляет CC BY 4.0. Любое дальнейшее включение собственного кода требует атрибуции и проверки фактической лицензии конкретного файла; игровые данные исключены из распространяемой библиотеки.
-5. **DBPF проекты:** `s4pi-reforged` GPLv3; в проверенных корнях S4Py, s4penguin, Sims4Tools и Mod Constructor 5 лицензия не была обнаружена. Ни один из них пока не выбран как поставляемая зависимость.
+5. **DBPF проекты:** Sims4Tools/s4pe содержит GNU GPL v3; `s4pi-reforged` также GPLv3. В проверенных корнях S4Py, s4penguin и Mod Constructor 5 лицензия не была обнаружена. Ни один из них пока не выбран как поставляемая зависимость.
 6. **Qt/PySide:** официальная документация указывает LGPLv3/GPLv3 или коммерческую лицензию. Обязателен отдельный checklist упаковки и юридическая проверка выбранного варианта распространения.
+7. **S4TK models:** MIT, но проект обозначен авторами как pre-release. Использовался как независимый справочник по Combined Tuning, SimData и STBL; в S4MC код или игровые payload не копировались.
 
 ## Нерешенные вопросы и условия перехода к реализации
 
-- Какой точный build/version The Sims 4 должен поддерживаться в первой итерации?
-- Есть ли у пользователя установленная игра для локального исследования vanilla Trait, Buff, STBL и SimData, а также разрешение выполнять только чтение/индексацию?
-- Какие конкретные Trait/Buff доступны без DLC, а какие зависят от Get to Work?
-- Каковы актуальные схемы, обязательные поля, tuning IDs и межресурсные ссылки для конкретных примеров?
-- Как представлять и формировать Type/Group/Instance, FNV hashing/salt и STBL language IDs в актуальной версии?
+- Какой диапазон game builds поддерживать, если локальный контрольный build — `1.130.87.1220`?
+- Как разрешать и накладывать одинаковый TGI, присутствующий в FullBuild и DeltaBuild; как декодировать все варианты Combined Tuning на реальном corpus?
+- Обязателен ли отдельный SimData для пользовательского Trait/Buff при экспорте и загрузке в игре?
+- Какие Trait/Buff доступны без DLC и подтверждается ли отсутствие DLC-зависимостей у выбранной пары в runtime?
+- Как формировать новые instance IDs (включая hashing/salt) и проверять коллизии на текущем DBPF corpus?
 - Какой DBPF writer имеет корректное поведение при unknown resources и приемлемую лицензию для дистрибуции?
+- Какие STBL locale/language conventions, форматные токены и граничные случаи нужно поддерживать помимо проверенных UTF-8 строк?
 - Подтверждает ли текущий официальный Sims 4 Studio workflow возможность независимой проверки всех нужных ресурсов? Публичный API не найден.
 - Какие версии PySide6/Pydantic/lxml/Pillow/PyInstaller дают воспроизводимые сборки для macOS и Windows (включая Apple Silicon и Windows x64)?
 
@@ -125,10 +151,19 @@ README Mod Constructor описывает собственную стратег�
 - [Sims4CommunityLibrary — README и лицензия](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/main/README.md)
 - [Sims4CommunityLibrary — tuning files](https://github.com/DeviantGameMods/Sims4CommunityLibrary/tree/main/Tunings)
 - [Sims4Tools / s4pe](https://github.com/s4ptacle/Sims4Tools)
+- [Sims4Tools — GPL v3](https://github.com/s4ptacle/Sims4Tools/blob/develop/s4pi/gpl-3.0.txt)
 - [S4Py](https://github.com/thequux/s4py)
 - [s4pi-reforged — README](https://github.com/HrBingR/s4pi-reforged/blob/main/README.md)
 - [s4pi-reforged — GNU GPL v3](https://github.com/HrBingR/s4pi-reforged/blob/main/LICENSE)
 - [s4penguin](https://github.com/CptKirklnd/s4penguin)
+- [S4TK models — README and MIT license](https://github.com/sims4toolkit/models)
+- [S4TK models — MIT license text](https://github.com/sims4toolkit/models/blob/main/LICENSE)
+- [S4TK Combined Tuning resource](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/combined-tuning/combined-tuning-resource.ts)
+- [S4TK Combined Tuning extraction](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/combined-tuning/serialization/extract-tuning.ts)
+- [S4TK DATA/SimData parser](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/abstracts/data-resource.ts)
+- [S4TK STBL reader](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/stbl/serialization/read-stbl.ts)
+- [S4TK STBL writer](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/stbl/serialization/write-stbl.ts)
+- [S4TK tuning resource types](https://github.com/sims4toolkit/models/blob/main/src/lib/enums/tuning-resources.ts)
 - [Python 3.12 documentation](https://docs.python.org/3.12/)
 - [Qt for Python documentation and licensing](https://doc.qt.io/qtforpython-6/)
 - [PySide6 on PyPI](https://pypi.org/project/PySide6/)
