@@ -2,20 +2,26 @@ import os
 from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
 from PySide6.QtGui import QImage, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QDialog,
     QFileDialog,
     QInputDialog,
     QMessageBox,
 )
 
 from application.project_service import ProjectService, TraitService
-from domain.elements import LegacyElement, Trait
+from domain.elements import GameResourceKey, LegacyElement, Trait
+from domain.icon_catalog import IconCatalogRecord
+from domain.locales import VERIFIED_GAME_LOCALES
 from domain.project import Project
 from presentation.main_window import MainWindow
+from presentation.messages import CopyableMessageBox
 from presentation.trait_editor import TraitEditor
 from storage.project_repository import ProjectRepository
 
@@ -250,13 +256,25 @@ def test_trait_can_be_created_edited_saved_and_reopened(
     editor.internal_name_input.setText("trait_Savant")
     editor.description_input.setPlainText("A verified sample Trait")
     editor._add_localization_row()
-    editor.localization_table.item(0, 0).setText("en_US")
+    locale_combo = editor.localization_table.cellWidget(0, 0)
+    assert isinstance(locale_combo, QComboBox)
+    locale_combo.setCurrentIndex(locale_combo.findData("en_US"))
     editor.localization_table.item(0, 1).setText("Savant")
     editor.localization_table.item(0, 2).setText("Localized description")
 
+    assert editor.save_trait_button.isEnabled()
+    assert window._project.elements[0].name == "New Trait"
+    assert "Unsaved" in editor.trait_status_label.text()
     window.navigation.setCurrentRow(0)
     window.navigation.setCurrentRow(1)
     assert editor.name_input.text() == "Savant"
+    assert window.save_button.isEnabled()
+    editor.save_trait_button.click()
+
+    committed_trait = window._project.elements[0]
+    assert isinstance(committed_trait, Trait)
+    assert committed_trait.name == "Savant"
+    assert "Save Project" in editor.trait_status_label.text()
     assert window.save_button.isEnabled()
     window.save_button.click()
 
@@ -289,8 +307,11 @@ def test_switching_between_traits_preserves_unsaved_editor_values(
     assert window.element_editor_stack.currentWidget() is first_editor
     assert first_editor.name_input.text() == "Edited before switching"
     assert isinstance(window._project.elements[0], Trait)
-    assert window._project.elements[0].name == "Edited before switching"
+    assert window._project.elements[0].name == "New Trait"
+    assert window._trait_drafts[first.element_id].name == "Edited before switching"
     assert second.element_id != first.element_id
+    first_editor.save_trait_button.click()
+    assert window._project.elements[0].name == "Edited before switching"
     monkeypatch.setattr(
         QMessageBox,
         "question",
@@ -349,12 +370,14 @@ def test_unsaved_trait_is_saved_when_closing(
     assert isinstance(saved.elements[0], Trait)
 
 
-def test_trait_icon_is_linked_not_copied_and_invalid_images_are_rejected(
+def test_trait_icon_is_copied_into_project_and_invalid_images_are_rejected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    project_path = tmp_path / "project" / "project.json"
+    ProjectRepository().create(project_path, "Icon project")
     trait = Trait(name="Icon test", internal_name="icon_test")
-    editor = TraitEditor(trait)
+    editor = TraitEditor(trait, project_path=project_path)
     image_path = tmp_path / "icon.png"
     image = QImage(2, 2, QImage.Format.Format_RGB32)
     assert image.save(str(image_path))
@@ -366,8 +389,11 @@ def test_trait_icon_is_linked_not_copied_and_invalid_images_are_rejected(
 
     editor._choose_icon()
 
-    assert editor._trait.icon_path == str(image_path.resolve())
-    assert list(tmp_path.iterdir()) == [image_path]
+    assert editor.trait.icon_path is not None
+    assert editor.trait.icon_path.startswith("assets/icons/")
+    assert (project_path.parent / editor.trait.icon_path).is_file()
+    assert image_path.is_file()
+    assert editor.save_trait_button.isEnabled()
 
     invalid_path = tmp_path / "not-an-image.png"
     invalid_path.write_text("not an image", encoding="utf-8")
@@ -377,9 +403,221 @@ def test_trait_icon_is_linked_not_copied_and_invalid_images_are_rejected(
         Mock(return_value=(str(invalid_path), "Images")),
     )
     warning = Mock()
-    monkeypatch.setattr(QMessageBox, "warning", warning)
+    monkeypatch.setattr("presentation.trait_editor.show_error_message", warning)
 
     editor._choose_icon()
 
-    assert editor._trait.icon_path == str(image_path.resolve())
+    assert editor.trait.icon_path is not None
     warning.assert_called_once()
+
+
+def test_catalog_icon_selection_saves_separate_reference_without_copying(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = ProjectService(ProjectRepository())
+    path = tmp_path / "catalog-trait" / "project.json"
+    project = service.create_project(path, "Catalog project")
+    window = MainWindow(service, project, path)
+    window._add_trait()
+    element_id = window._project.elements[0].element_id
+    preview = tmp_path / "catalog-preview.png"
+    record = IconCatalogRecord(
+        record_id=UUID("1b671a64-fdf6-49e1-a594-150726b2615b"),
+        name="Catalog icon",
+        pack_identifier="BaseGame",
+        resource_key=GameResourceKey(
+            type=0x2F7D0004,
+            group=0,
+            instance=0xFFFFFFFFFFFFFFFF,
+        ),
+        width=64,
+        height=64,
+        source_id=UUID("b7e52046-a043-4237-81ce-d22f5478f21c"),
+        image_cache_key="a" * 64,
+        thumbnail_cache_key="b" * 64,
+    )
+
+    class FakeCatalogService:
+        def image_path(self, _record: IconCatalogRecord) -> Path:
+            return preview
+
+    class FakeDialog:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, _service: FakeCatalogService, _parent: MainWindow) -> None:
+            self.selected_record = record
+
+        def exec(self) -> QDialog.DialogCode:
+            return QDialog.DialogCode.Accepted
+
+    window._icon_catalog_service = FakeCatalogService()
+    monkeypatch.setattr("presentation.main_window.IconBrowserDialog", FakeDialog)
+    window._choose_catalog_icon(element_id)
+
+    editor = window._trait_editors[element_id]
+    assert editor.trait.icon_path is None
+    assert editor.trait.resource_key is None
+    assert editor.trait.icon_catalog_reference is not None
+    assert editor.trait.icon_catalog_reference.resource_key.instance == (
+        0xFFFFFFFFFFFFFFFF
+    )
+    assert editor.trait.icon_catalog_reference.source_id == record.source_id
+    assert not preview.exists()
+    editor.save_trait_button.click()
+    window.save_button.click()
+
+    reopened = service.open_project(path)
+    saved_trait = reopened.elements[0]
+    assert isinstance(saved_trait, Trait)
+    assert saved_trait.icon_catalog_reference == editor.trait.icon_catalog_reference
+    assert saved_trait.resource_key is None
+    assert not preview.exists()
+    window.close()
+
+
+def test_project_summary_tracks_trait_creation_edits_and_removal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = ProjectService(ProjectRepository())
+    path = tmp_path / "summary" / "project.json"
+    project = service.create_project(path, "Summary project")
+    window = MainWindow(service, project, path)
+    window._add_trait()
+    element_id = window._project.elements[0].element_id
+
+    assert window.project_element_counts.text() == "Traits: 1 · Buffs: 0 · Other: 0"
+    assert "Trait · New Trait" in window.project_elements_summary.toPlainText()
+
+    editor = window._trait_editors[element_id]
+    editor.name_input.setText("Renamed")
+    assert "Trait · Renamed" in window.project_elements_summary.toPlainText()
+    editor.save_trait_button.click()
+    assert "Trait · Renamed" in window.project_elements_summary.toPlainText()
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        Mock(return_value=QMessageBox.StandardButton.Yes),
+    )
+    window._delete_trait(element_id)
+    assert window.project_element_counts.text() == "Traits: 0 · Buffs: 0 · Other: 0"
+    assert window.project_elements_summary.toPlainText() == "No project elements yet."
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        Mock(return_value=QMessageBox.StandardButton.Discard),
+    )
+    window.close()
+
+
+def test_workspace_and_trait_editor_remain_scrollable_at_compact_size(
+    tmp_path: Path,
+    qt_app: QApplication,
+) -> None:
+    service = ProjectService(ProjectRepository())
+    path = tmp_path / "compact" / "project.json"
+    project = service.create_project(path, "Compact project")
+    project, trait = TraitService().add_trait(project)
+    window = MainWindow(service, project, path)
+    window.navigation.setCurrentRow(1)
+    editor = window._trait_editors[trait.element_id]
+    window.resize(760, 560)
+    window.show()
+    qt_app.processEvents()
+
+    assert editor.scroll_area.verticalScrollBar().maximum() > 0
+    assert editor.save_trait_button.isVisible()
+    assert window.projects_scroll_area.widgetResizable()
+    window.close()
+
+
+def test_localization_dropdown_preserves_unverified_existing_locale() -> None:
+    trait = Trait(
+        name="Localized",
+        internal_name="localized",
+        localizations={"fr_FR": {"name": "Nom", "description": "Description"}},
+    )
+    editor = TraitEditor(trait)
+    combo = editor.localization_table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+
+    assert combo.currentData() == "fr_FR"
+    assert "Unverified existing locale (fr_FR)" == combo.currentText()
+    emitted: list[Trait] = []
+    editor.trait_changed.connect(emitted.append)
+    editor.name_input.setText("Changed")
+
+    assert emitted[-1].localizations["fr_FR"].name == "Nom"
+    assert [locale.code for locale in VERIFIED_GAME_LOCALES] == ["en_US", "ru_RU"]
+
+
+def test_invalid_trait_input_cannot_be_silently_discarded_by_save_on_close(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = ProjectService(ProjectRepository())
+    path = tmp_path / "invalid-draft" / "project.json"
+    project = service.create_project(path, "Project")
+    window = MainWindow(service, project, path)
+    window._add_trait()
+    editor = next(iter(window._trait_editors.values()))
+    editor._add_localization_row()
+    first_locale = editor.localization_table.cellWidget(0, 0)
+    assert isinstance(first_locale, QComboBox)
+    first_locale.setCurrentIndex(first_locale.findData("en_US"))
+    editor._add_localization_row()
+    second_locale = editor.localization_table.cellWidget(1, 0)
+    assert isinstance(second_locale, QComboBox)
+    second_locale.setCurrentIndex(second_locale.findData("en_US"))
+    editor.name_input.setText("Unsaved name")
+    image_path = tmp_path / "icon.png"
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    assert image.save(str(image_path))
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        Mock(return_value=(str(image_path), "Images")),
+    )
+    editor._choose_icon()
+
+    assert editor.has_invalid_input
+    assert not editor.save_trait_button.isEnabled()
+    assert window.save_button.isEnabled()
+    assert editor.name_input.text() == "Unsaved name"
+    assert first_locale.currentData() == second_locale.currentData() == "en_US"
+    assert editor.trait.icon_path is not None
+    monkeypatch.setattr(
+        "presentation.main_window.show_error_message",
+        Mock(),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        Mock(return_value=QMessageBox.StandardButton.Save),
+    )
+    assert not window.close()
+    assert editor.has_invalid_input
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        Mock(return_value=QMessageBox.StandardButton.Discard),
+    )
+    assert window.close()
+
+
+def test_input_copy_and_full_error_copy_are_available(qt_app: QApplication) -> None:
+    editor = TraitEditor(Trait(name="Copy text", internal_name="copy_text"))
+    editor.name_input.selectAll()
+    editor.name_input.copy()
+
+    assert qt_app.clipboard().text() == "Copy text"
+    dialog = CopyableMessageBox(
+        "Error",
+        "Complete error detail\nwith a second line",
+    )
+    dialog.copy_button.click()
+
+    assert qt_app.clipboard().text() == "Complete error detail\nwith a second line"

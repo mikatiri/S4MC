@@ -1,6 +1,6 @@
 # План разработки MVP S4MC
 
-Статус: project core, GUI workspace, Trait model/editor и отдельный импорт/просмотр каталога иконок реализованы на macOS ARM64. Buff, игровые генераторы, DBPF/export и ID generator остаются незавершенными. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии.
+Статус: project core, GUI workspace, Trait model/editor с раздельным Save Trait/Save Project, переносимыми пользовательскими иконками и отдельной Icon Catalog reference реализованы и проверены на macOS ARM64. Buff, игровые генераторы, DBPF/export и ID generator остаются незавершенными. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии.
 Дата: 20 декабря 2026 года
 Базовые документы: [исследование](./TECHNICAL_RESEARCH.md), [архитектура](./ARCHITECTURE.md)
 
@@ -26,8 +26,8 @@
 ## Этап 2 — минимальное переносимое ядро проекта (macOS-first)
 
 1. **Готово:** `pyproject.toml`, Python `3.12`, PySide6/Pydantic, pytest и Ruff.
-2. **Готово в текущем scope:** Pydantic `Project` с UUID, schema version 2, метаданными, UTC timestamps и typed `elements`; неподтвержденные игровые поля запрещены.
-3. **Готово:** JSON create/open/save, явные ошибки для поврежденных/несовместимых файлов, явная schema v1→v2 migration, atomic replace и backup прежней версии.
+2. **Готово в текущем scope:** Pydantic `Project` с UUID, schema version 3, метаданными, UTC timestamps и typed `elements`; неподтвержденные игровые поля запрещены.
+3. **Готово:** JSON create/open/save, явные ошибки для поврежденных/несовместимых файлов, последовательные schema migrations v1→v2→v3, atomic replace и backup прежней версии.
    - Migration тестируется на schema v1 payload с пустым проектом и неизвестным элементом; неизвестные поля сохраняются в legacy wrapper.
 4. **Отложено до отдельного подтверждения:** Resource Key хранение и новые Instance ID. Генератор не реализовывать, пока алгоритмы не подтверждены.
 5. **Отложено:** Trait/Buff связи и dangling-reference validation; Trait model не выдумывает связь по одному примеру `buff_type`.
@@ -49,23 +49,26 @@
 
 ## Этап 4 — редакторы элементов
 
-1. **Готово:** typed Trait с внутренним UUID, authoring name/internal name/description, multi-language strings, external icon path, optional TGI и пустой `TraitTuning`.
+1. **Готово:** typed Trait с внутренним UUID, authoring name/internal name/description, locale-code localization, project-relative user icon asset либо отдельным Icon Catalog reference, optional TGI и пустой `TraitTuning`.
 2. **Готово:** Add Element → Trait, отдельный Trait Editor, редактирование/удаление с подтверждением, сохранение/повторное открытие и dirty-state.
-   - Имя/описание локализованы без генерации STBL; icon path внешняя ссылка, изображение не копируется.
-   - Ни один игровой Resource Key не назначается автоматически; tuning UI сообщает об отсутствии независимо подтвержденных полей. `buff_type` пример не используется как Trait setting.
+   - Save Trait коммитит draft в модель проекта; Save Project/Save As сохраняет весь проект JSON. Черновики переживают переключение элементов; некорректный ввод блокирует Save и учитывается при закрытии.
+   - Для user image выполняются технические проверки и копирование в `assets/icons/`; технические пределы не объявляются ограничениями игры. Старые абсолютные пути остаются для совместимости и отображаются как legacy references.
+   - Locale dropdown предлагает только локально подтвержденные примеры `en_US` и `ru_RU`; список явно неполный, старые неизвестные коды сохраняются.
+   - Icon Catalog selection хранит отдельные TGI/provenance metadata, не копирует изображения и не назначает Trait Game Resource Key.
+   - Ни один игровой Resource Key не генерируется; tuning UI сообщает об отсутствии независимо подтвержденных полей. `buff_type` пример не используется как Trait setting. Save Project не является PACKAGE export.
 3. **Следующее, не начато:** Buff Editor на отдельно подтвержденных полях.
 4. Добавить создание/удаление связей Trait ↔ Buff и переход к связанному объекту.
 5. Реализовать XML editor с исходным текстом, предупреждениями об unknown content и запретом тихой перезаписи.
 6. Реализовать STBL editor для verified localization format.
 
-**Trait sub-gate пройден:** Qt integration tests подтверждают создание, редактирование, удаление, смену выбора без потери черновика, сохранение/reopen, localization, external image reference, Resource Key 64-bit round-trip и schema v1 migration. Полный suite: 51 passed; Ruff для затронутых Python-модулей проходит. Buff/XML/STBL editors не реализованы. Windows verification выполняется на near-final версии.
+**Trait sub-gate расширен:** проверяются раздельные save boundaries, dirty/invalid drafts, Save/Discard/Cancel, relative image assets, Save As, catalog metadata, непроверенные locale values, project summary, selectable/copyable errors и компактный scrollable UI. Полный suite: **79 passed, 1 skipped** (внешний HTML fixture отсутствовал); Ruff проходит для всех измененных Python-файлов, общий lint имеет только прежний I001 в неизменённом STBL-модуле. Автоматический offscreen запуск главного окна проверен на macOS ARM64; ручной desktop acceptance не выполнялся. Подробности и ограничения — в [журнале UX/assets](../worklog/2026-12-20-trait-ux-assets.md). Buff/XML/STBL editors не реализованы. Windows verification выполняется на near-final версии.
 
 ## Этап — импорт каталога иконок (завершен)
 
 1. **Формат проверен на пользовательском образце:** файл 104,858,447 bytes; 12,878 карточек `div.icon-item`, 12,878 уникальных TGI и встроенных PNG, 37 pack identifiers. Выявлены DST5 (9,709), Uncompressed (3,017), DST1 (152), 151 уникальное source-разрешение; metadata mip/slot optional и не везде присутствует.
 2. Реализован потоковый parser и preflight: HTML ≤256 MiB, markup token ≤128 KiB, card text ≤64 KiB, ≤100,000 карточек; JavaScript не исполняется, внешние URL не загружаются.
 3. Реализованы отдельные SQLite catalog и content-addressed PNG/thumbnail cache в app-data, с лимитом cache 512 MiB, per-image limit 16 MiB и размерными/pixel bounds. uint64 Instance хранится в точной 16-character hex форме.
-4. Реализованы повторный import/upsert по source ID + TGI, поиск по имени/TGI, фильтр pack, постраничная выдача, превью/подробности/подтверждение выбора. GUI импорт запускается в Qt worker thread.
+4. Реализованы повторный import/upsert по source ID + TGI, поиск по имени/TGI, фильтр pack, постраничная выдача, превью/подробности/подтверждение выбора. GUI импорт запускается в Qt worker thread. Trait Editor может сохранить каталог TGI/metadata как отдельную reference без копирования image payload и без присвоения Trait Game Resource Key.
 5. **Проверено полным импортом:** 12,878 записей добавлено, пропусков нет, 37 packs; повторный импорт — 0 новых / 12,878 обновлений. Время первого импорта — 32.43 s. Кэш — 147,311,477 bytes. `/usr/bin/time -l` для двух импортов сообщил максимум RSS 179,027,968 bytes (≈171 MiB) и peak memory footprint 87,050,432 bytes (≈83 MiB); замер относится к процессу pytest, включая Qt/pytest overhead. Полный HTML и PNG не добавлялись в Git.
 6. Synthetic tests проверяют malformed/incomplete HTML, bad TGI/Base64/PNG, external image URLs, cache limit, idempotent import, Unicode/name/key search, pack filters, 64-bit Instance, bounded parser memory и Qt browser/workflow. Отдельный integration test можно повторить с внешним fixture:
    `S4MC_ICON_CATALOG_HTML="/path/to/iconsSims4.html" pytest -m integration tests/test_icon_catalog_integration.py`

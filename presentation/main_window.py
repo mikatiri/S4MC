@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -27,12 +28,14 @@ from PySide6.QtWidgets import (
 )
 
 from application.icon_catalog_service import IconCatalogService
+from application.project_asset_service import ProjectAssetError, ProjectAssetService
 from application.project_service import ProjectService, TraitService
-from domain.elements import LegacyElement, Trait
+from domain.elements import IconCatalogReference, LegacyElement, Trait
 from domain.icon_catalog import IconCatalogImportSummary
 from domain.project import Project
 from presentation.icon_browser import IconBrowserDialog
 from presentation.icon_import_worker import IconCatalogImportWorker
+from presentation.messages import show_error_message
 from presentation.trait_editor import TraitEditor
 from storage.icon_catalog_repository import (
     IconCatalogRepository,
@@ -53,16 +56,19 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._project_service = project_service
         self._trait_service = trait_service or TraitService()
+        self._project_asset_service = ProjectAssetService()
         self._icon_catalog_service = icon_catalog_service
         self._project: Project | None = None
         self._saved_project: Project | None = None
         self._project_path: Path | None = None
+        self._trait_drafts: dict[UUID, Trait] = {}
         self._loading = False
         self._trait_editors: dict[UUID, TraitEditor] = {}
         self._icon_import_thread: QThread | None = None
         self._icon_import_worker: IconCatalogImportWorker | None = None
 
         self.setWindowTitle("S4MC")
+        self.setMinimumSize(760, 560)
         self.resize(1120, 720)
         self._build_ui()
         self._build_menu()
@@ -79,11 +85,24 @@ class MainWindow(QMainWindow):
         self.project_heading.setObjectName("projectHeading")
         header.addWidget(self.project_heading)
         header.addStretch(1)
-        self.save_button = QPushButton("Save")
+        self.save_button = QPushButton("Save Project")
         self.save_button.setObjectName("saveButton")
+        self.save_button.setToolTip(
+            "Write all project data, including committed Trait edits, to project.json."
+        )
         self.save_button.clicked.connect(self._save_project)
         header.addWidget(self.save_button)
         root_layout.addLayout(header)
+        self.export_notice = QLabel(
+            "Save Project stores authoring data only. Mod/PACKAGE export is not implemented."
+        )
+        self.export_notice.setWordWrap(True)
+        self.export_notice.setProperty("role", "muted")
+        self.export_notice.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        root_layout.addWidget(self.export_notice)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self._build_navigation())
@@ -92,12 +111,18 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
-        splitter.setSizes([180, 640, 280])
+        splitter.setSizes([150, 560, 240])
+        splitter.setCollapsible(0, True)
+        splitter.setCollapsible(2, True)
         root_layout.addWidget(splitter, 1)
 
         self.message_label = QLabel("Ready")
         self.message_label.setObjectName("messagePanel")
         self.message_label.setWordWrap(True)
+        self.message_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         root_layout.addWidget(self.message_label)
 
         self.setCentralWidget(root)
@@ -162,12 +187,33 @@ class MainWindow(QMainWindow):
         )
         self.project_description_label.setWordWrap(True)
         self.project_description_label.setProperty("role", "muted")
+        self.project_description_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         projects_layout.addWidget(self.project_description_label)
         self.project_details = QLabel("")
         self.project_details.setWordWrap(True)
+        self.project_details.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         projects_layout.addWidget(self.project_details)
+        self.project_element_counts = QLabel("Traits: 0 · Buffs: 0 · Other: 0")
+        self.project_element_counts.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        projects_layout.addWidget(self.project_element_counts)
+        self.project_elements_summary = QPlainTextEdit()
+        self.project_elements_summary.setReadOnly(True)
+        self.project_elements_summary.setPlaceholderText("No project elements yet.")
+        projects_layout.addWidget(self.project_elements_summary, 1)
         projects_layout.addStretch(1)
-        self.workspace_pages.addWidget(projects_panel)
+        self.projects_scroll_area = QScrollArea()
+        self.projects_scroll_area.setWidgetResizable(True)
+        self.projects_scroll_area.setWidget(projects_panel)
+        self.workspace_pages.addWidget(self.projects_scroll_area)
 
         elements_panel = QWidget()
         elements_panel.setObjectName("workPanel")
@@ -232,7 +278,11 @@ class MainWindow(QMainWindow):
 
         self.name_input.textChanged.connect(self._mark_dirty)
         self.description_input.textChanged.connect(self._mark_dirty)
-        return panel
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll_area.setWidget(panel)
+        return scroll_area
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
@@ -242,7 +292,7 @@ class MainWindow(QMainWindow):
         open_action = file_menu.addAction("Open Project…")
         open_action.setShortcut("Ctrl+O")
         open_action.triggered.connect(self._open_project)
-        self.save_action = QAction("Save", self)
+        self.save_action = QAction("Save Project", self)
         self.save_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Save))
         self.save_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         self.save_action.triggered.connect(self._save_project)
@@ -309,7 +359,7 @@ class MainWindow(QMainWindow):
 
     def _icon_import_failed(self, message: str) -> None:
         self.message_label.setText(f"Icon catalog import failed: {message}")
-        QMessageBox.warning(self, "Icon Catalog Import Failed", message)
+        show_error_message(self, "Icon Catalog Import Failed", message)
 
     def _icon_import_thread_finished(self) -> None:
         self._icon_import_thread = None
@@ -321,7 +371,7 @@ class MainWindow(QMainWindow):
         try:
             dialog = IconBrowserDialog(self._get_icon_catalog_service(), self)
         except IconCatalogStorageError as error:
-            QMessageBox.warning(self, "Icon Catalog Unavailable", str(error))
+            show_error_message(self, "Icon Catalog Unavailable", str(error))
             return
         if dialog.exec() != IconBrowserDialog.DialogCode.Accepted:
             return
@@ -340,6 +390,7 @@ class MainWindow(QMainWindow):
         self._project = project
         self._saved_project = project
         self._project_path = path
+        self._trait_drafts.clear()
         has_project = project is not None
         self.name_input.setEnabled(has_project)
         self.description_input.setEnabled(has_project)
@@ -355,6 +406,8 @@ class MainWindow(QMainWindow):
                 "Create or open a project to see its details."
             )
             self.project_details.clear()
+            self.project_element_counts.setText("Traits: 0 · Buffs: 0 · Other: 0")
+            self.project_elements_summary.clear()
             self.elements_empty_label.setText(
                 "Open or create a project to view its elements."
             )
@@ -377,6 +430,7 @@ class MainWindow(QMainWindow):
                 f"Saved · {path}" if path is not None else "Project ready"
             )
             self._refresh_elements_list()
+            self._refresh_project_summary()
         self._loading = False
         self._refresh_save_state()
 
@@ -404,7 +458,15 @@ class MainWindow(QMainWindow):
         )
         current_data = self._project.model_dump(exclude={"updated_at"})
         saved_data = self._saved_project.model_dump(exclude={"updated_at"})
-        return pending_details or current_data != saved_data
+        invalid_trait_input = any(
+            editor.has_invalid_input for editor in self._trait_editors.values()
+        )
+        return (
+            pending_details
+            or current_data != saved_data
+            or bool(self._trait_drafts)
+            or invalid_trait_input
+        )
 
     def _mark_dirty(self) -> None:
         if self._loading or self._project is None:
@@ -418,7 +480,9 @@ class MainWindow(QMainWindow):
         self.project_name_label.setText(name)
         self.project_description_label.setText(description)
         self.message_label.setText(
-            "Unsaved changes" if self._is_dirty() else "No unsaved changes"
+            "Unsaved project or Trait changes"
+            if self._is_dirty()
+            else "No unsaved changes"
         )
         self._refresh_save_state()
 
@@ -438,6 +502,7 @@ class MainWindow(QMainWindow):
                 "Open or create a project to view its elements."
             )
             self.elements_empty_label.setVisible(True)
+            self._refresh_project_summary()
             return
 
         self.add_element_button.setEnabled(True)
@@ -447,16 +512,33 @@ class MainWindow(QMainWindow):
         if not self._project.elements:
             self.elements_content.setVisible(False)
             self.elements_empty_label.setVisible(True)
+            self._refresh_project_summary()
             return
 
         self.elements_empty_label.setVisible(False)
         self.elements_content.setVisible(True)
         for element in self._project.elements:
             if isinstance(element, Trait):
-                label = element.name or "Untitled Trait"
+                draft = self._trait_drafts.get(element.element_id, element)
+                label = draft.name or "Untitled Trait"
+                if draft != element:
+                    label = f"{label}  •"
                 item_data = str(element.element_id)
-                editor = TraitEditor(element, self)
+                preview_path = self._catalog_preview_path(element)
+                editor = TraitEditor(
+                    draft,
+                    self,
+                    committed_trait=element,
+                    project_path=self._project_path,
+                    asset_service=self._project_asset_service,
+                    catalog_preview_path=preview_path,
+                )
                 editor.trait_changed.connect(self._on_trait_changed)
+                editor.input_state_changed.connect(
+                    self._on_trait_input_state_changed
+                )
+                editor.save_requested.connect(self._save_trait)
+                editor.catalog_icon_requested.connect(self._choose_catalog_icon)
                 editor.delete_requested.connect(self._delete_trait)
                 self._trait_editors[element.element_id] = editor
                 self.element_editor_stack.addWidget(editor)
@@ -479,6 +561,52 @@ class MainWindow(QMainWindow):
                     break
         self.elements_list.setCurrentRow(selected_row)
         self._show_selected_element(selected_row)
+        self._refresh_project_summary()
+
+    def _catalog_preview_path(self, trait: Trait) -> Path | None:
+        reference = trait.icon_catalog_reference
+        if reference is None:
+            return None
+        try:
+            record = self._get_icon_catalog_service().find_icon_reference(reference)
+        except IconCatalogStorageError:
+            return None
+        if record is None:
+            return None
+        return self._get_icon_catalog_service().image_path(record)
+
+    def _refresh_project_summary(self) -> None:
+        if self._project is None:
+            self.project_element_counts.setText("Traits: 0 · Buffs: 0 · Other: 0")
+            self.project_elements_summary.clear()
+            return
+        traits = 0
+        buffs = 0
+        others = 0
+        summary_lines: list[str] = []
+        for element in self._project.elements:
+            if isinstance(element, Trait):
+                traits += 1
+                current = self._trait_drafts.get(element.element_id, element)
+                summary_lines.append(f"Trait · {current.name or 'Untitled Trait'}")
+            elif getattr(element, "element_type", None) == "buff":
+                buffs += 1
+                summary_lines.append("Buff · element")
+            elif isinstance(element, LegacyElement):
+                summary_lines.append("Legacy · preserved element")
+            else:
+                others += 1
+                element_type = str(getattr(element, "element_type", "element"))
+                name = str(getattr(element, "name", ""))
+                summary_lines.append(
+                    f"{element_type} · {name}" if name else element_type
+                )
+        self.project_element_counts.setText(
+            f"Traits: {traits} · Buffs: {buffs} · Other: {others}"
+        )
+        self.project_elements_summary.setPlainText(
+            "\n".join(summary_lines) if summary_lines else "No project elements yet."
+        )
 
     def _show_selected_element(self, row: int) -> None:
         if row < 0:
@@ -493,16 +621,6 @@ class MainWindow(QMainWindow):
             return
         editor = self._trait_editors.get(element_id)
         if editor is not None:
-            trait = next(
-                (
-                    element
-                    for element in (self._project.elements if self._project else [])
-                    if isinstance(element, Trait) and element.element_id == element_id
-                ),
-                None,
-            )
-            if trait is not None:
-                editor.set_trait(trait)
             self.element_editor_stack.setCurrentWidget(editor)
             return
         self.element_editor_placeholder.setText(
@@ -516,24 +634,139 @@ class MainWindow(QMainWindow):
             return
         self._project, trait = self._trait_service.add_trait(self._project)
         self._refresh_elements_list(trait.element_id)
-        self.message_label.setText("Unsaved changes")
+        self.message_label.setText(
+            "Trait added to project. Save Project to persist it to disk."
+        )
         self._refresh_save_state()
 
     def _on_trait_changed(self, value: object) -> None:
         if self._project is None or not isinstance(value, Trait):
             return
+        if not any(
+            isinstance(element, Trait) and element.element_id == value.element_id
+            for element in self._project.elements
+        ):
+            self.message_label.setText(
+                f"Trait '{value.element_id}' is not part of this project."
+            )
+            return
+        committed = next(
+            element
+            for element in self._project.elements
+            if isinstance(element, Trait) and element.element_id == value.element_id
+        )
+        if value == committed:
+            self._trait_drafts.pop(value.element_id, None)
+        else:
+            self._trait_drafts[value.element_id] = value
+        for row in range(self.elements_list.count()):
+            item = self.elements_list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == str(value.element_id):
+                item.setText(
+                    f"{value.name or 'Untitled Trait'}"
+                    f"{'  •' if value != committed else ''}"
+                )
+                break
+        self._refresh_project_summary()
+        self.message_label.setText(
+            "Unsaved Trait edits" if self._trait_drafts else "No unsaved Trait edits"
+        )
+        self._refresh_save_state()
+
+    def _on_trait_input_state_changed(self, is_valid: bool) -> None:
+        if not is_valid:
+            self.message_label.setText(
+                "Trait has invalid input. Correct it before saving."
+            )
+        self._refresh_save_state()
+
+    def _save_trait(self, value: object) -> None:
+        if self._project is None or not isinstance(value, Trait):
+            return
         try:
             self._project = self._trait_service.update_trait(self._project, value)
         except (ValueError, ValidationError) as error:
-            self.message_label.setText(f"Could not update Trait: {error}")
+            self.message_label.setText(f"Could not save Trait to project: {error}")
+            show_error_message(self, "Could Not Save Trait", str(error))
             return
+        self._trait_drafts.pop(value.element_id, None)
+        editor = self._trait_editors.get(value.element_id)
+        if editor is not None:
+            editor.mark_saved_to_project(value)
         for row in range(self.elements_list.count()):
             item = self.elements_list.item(row)
             if item.data(Qt.ItemDataRole.UserRole) == str(value.element_id):
                 item.setText(value.name or "Untitled Trait")
                 break
-        self.message_label.setText("Unsaved changes")
+        self._refresh_project_summary()
+        self.message_label.setText(
+            "Trait saved to project. Save Project to write it to disk."
+        )
         self._refresh_save_state()
+
+    def _commit_trait_drafts(self) -> bool:
+        if self._project is None:
+            return True
+        invalid_editors = [
+            editor
+            for editor in self._trait_editors.values()
+            if editor.has_invalid_input
+        ]
+        if invalid_editors:
+            message = (
+                "Resolve invalid Trait input before saving the project. "
+                "Check duplicate or unselected locale values."
+            )
+            self.message_label.setText(message)
+            show_error_message(self, "Invalid Trait Input", message)
+            return False
+        try:
+            for element_id, draft in list(self._trait_drafts.items()):
+                self._project = self._trait_service.update_trait(
+                    self._project, draft
+                )
+                editor = self._trait_editors.get(element_id)
+                if editor is not None:
+                    editor.mark_saved_to_project(draft)
+            self._trait_drafts.clear()
+        except (ValueError, ValidationError) as error:
+            self.message_label.setText(f"Could not commit Trait changes: {error}")
+            show_error_message(self, "Could Not Save Trait", str(error))
+            return False
+        self._refresh_project_summary()
+        return True
+
+    def _choose_catalog_icon(self, element_id: object) -> None:
+        if not isinstance(element_id, UUID):
+            return
+        editor = self._trait_editors.get(element_id)
+        if editor is None:
+            return
+        try:
+            service = self._get_icon_catalog_service()
+            dialog = IconBrowserDialog(service, self)
+        except IconCatalogStorageError as error:
+            show_error_message(self, "Icon Catalog Unavailable", str(error))
+            return
+        if dialog.exec() != IconBrowserDialog.DialogCode.Accepted:
+            return
+        record = dialog.selected_record
+        if record is None:
+            return
+        reference = IconCatalogReference(
+            source_id=record.source_id,
+            resource_key=record.resource_key,
+            name=record.name,
+            pack_identifier=record.pack_identifier,
+            image_format=record.image_format,
+            width=record.width,
+            height=record.height,
+            source_texture_format=record.source_texture_format,
+            source_mip_metadata=record.source_mip_metadata,
+            source_width=record.source_width,
+            source_height=record.source_height,
+        )
+        editor.set_catalog_icon(reference, service.image_path(record))
 
     def _delete_trait(self, element_id: object) -> None:
         if self._project is None or not isinstance(element_id, UUID):
@@ -541,7 +774,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "Delete Trait",
-            "Delete this Trait from the project?",
+            "Delete this Trait from the project? Any unsaved Trait edits will also be discarded.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -554,8 +787,11 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             self.message_label.setText(f"Could not delete Trait: {error}")
             return
+        self._trait_drafts.pop(element_id, None)
         self._refresh_elements_list()
-        self.message_label.setText("Unsaved changes")
+        self.message_label.setText(
+            "Trait deleted from project. Save Project to persist the deletion."
+        )
         self._refresh_save_state()
 
     def _confirm_unsaved_changes(self) -> bool:
@@ -564,7 +800,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "Unsaved changes",
-            "Save changes before continuing?",
+            "Save Trait edits and project changes to the project file before continuing?",
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
@@ -587,6 +823,7 @@ class MainWindow(QMainWindow):
             )
         except ProjectRepositoryError as error:
             self.message_label.setText(f"Could not prepare projects folder: {error}")
+            show_error_message(self, "Could Not Prepare Projects Folder", str(error))
             return
         selected_directory = QFileDialog.getExistingDirectory(
             self,
@@ -602,6 +839,7 @@ class MainWindow(QMainWindow):
             )
         except (ProjectRepositoryError, ValidationError) as error:
             self.message_label.setText(f"Could not create project: {error}")
+            show_error_message(self, "Could Not Create Project", str(error))
             return
         self._set_project(project, project_path)
         self.navigation.setCurrentRow(0)
@@ -621,6 +859,7 @@ class MainWindow(QMainWindow):
             project = self._project_service.open_project(Path(file_path))
         except ProjectRepositoryError as error:
             self.message_label.setText(f"Could not open project: {error}")
+            show_error_message(self, "Could Not Open Project", str(error))
             return
         self._set_project(project, Path(file_path))
         self.navigation.setCurrentRow(0)
@@ -650,6 +889,9 @@ class MainWindow(QMainWindow):
                 self.message_label.setText(
                     f"Could not prepare projects folder: {error}"
                 )
+                show_error_message(
+                    self, "Could Not Prepare Projects Folder", str(error)
+                )
                 return
             default_path = default_directory / "project.json"
         else:
@@ -664,6 +906,8 @@ class MainWindow(QMainWindow):
             self._save_to(Path(file_path))
 
     def _save_to(self, path: Path) -> None:
+        if not self._commit_trait_drafts():
+            return
         try:
             if self._project is None:
                 return
@@ -672,9 +916,14 @@ class MainWindow(QMainWindow):
                 self.name_input.text(),
                 self.description_input.toPlainText(),
             )
-            saved_project = self._project_service.save_project(path, edited_project)
-        except (ProjectRepositoryError, ValidationError) as error:
+            saved_project = self._project_service.save_project(
+                path,
+                edited_project,
+                source_path=self._project_path,
+            )
+        except (ProjectAssetError, ProjectRepositoryError, ValidationError) as error:
             self.message_label.setText(f"Could not save project: {error}")
+            show_error_message(self, "Could Not Save Project", str(error))
             return
         self._set_project(saved_project, path)
 

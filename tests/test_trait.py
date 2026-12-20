@@ -6,7 +6,13 @@ import pytest
 from pydantic import ValidationError
 
 from application.project_service import TraitService
-from domain.elements import GameResourceKey, LegacyElement, Trait, TraitLocalization
+from domain.elements import (
+    GameResourceKey,
+    IconCatalogReference,
+    LegacyElement,
+    Trait,
+    TraitLocalization,
+)
 from domain.project import Project
 from storage.project_repository import ProjectRepository
 
@@ -47,6 +53,34 @@ def test_game_resource_key_preserves_unsigned_64_bit_instance() -> None:
     assert GameResourceKey.model_validate_json(key.model_dump_json()) == key
     with pytest.raises(ValidationError):
         GameResourceKey(type=0, group=0, instance=0x10000000000000000)
+
+
+def test_icon_catalog_reference_is_separate_from_trait_resource_key() -> None:
+    reference = IconCatalogReference(
+        source_id=uuid4(),
+        resource_key=GameResourceKey(type=0x2F7D0004, group=0, instance=0xFFFFFFFFFFFFFFFF),
+        name="Example icon",
+        pack_identifier="BaseGame",
+        width=128,
+        height=128,
+        source_texture_format="DST5",
+        source_mip_metadata="No Mips",
+    )
+    trait = Trait(
+        name="Example",
+        internal_name="trait_example",
+        icon_catalog_reference=reference,
+    )
+
+    assert trait.resource_key is None
+    assert trait.icon_catalog_reference == reference
+    with pytest.raises(ValidationError, match="either a project asset or catalog"):
+        Trait(
+            name="Invalid",
+            internal_name="invalid",
+            icon_path="assets/icons/image.png",
+            icon_catalog_reference=reference,
+        )
 
 
 def test_project_rejects_duplicate_element_ids() -> None:
@@ -124,7 +158,7 @@ def test_schema_v1_project_migrates_without_dropping_legacy_elements(
 
     migrated = ProjectRepository().open(path)
 
-    assert migrated.schema_version == 2
+    assert migrated.schema_version == 3
     assert len(migrated.elements) == 1
     assert isinstance(migrated.elements[0], LegacyElement)
     assert migrated.elements[0].legacy_data == {
@@ -140,3 +174,30 @@ def test_schema_v1_empty_project_remains_openable(tmp_path: Path) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     assert ProjectRepository().open(path).elements == []
+
+
+def test_schema_v2_migration_preserves_trait_locales_and_legacy_icon_path(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "schema-v2.json"
+    trait = Trait(
+        name="Legacy icon",
+        internal_name="legacy_icon",
+        icon_path="/old/external/icon.png",
+        localizations={"fr_FR": TraitLocalization(name="Nom")},
+    )
+    project = Project(name="Schema v2", elements=[trait])
+    payload = project.model_dump(mode="json")
+    payload["schema_version"] = 2
+    for element in payload["elements"]:
+        element.pop("icon_catalog_reference", None)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    migrated = ProjectRepository().open(path)
+    migrated_trait = migrated.elements[0]
+
+    assert migrated.schema_version == 3
+    assert isinstance(migrated_trait, Trait)
+    assert migrated_trait.icon_path == "/old/external/icon.png"
+    assert migrated_trait.icon_catalog_reference is None
+    assert migrated_trait.localizations["fr_FR"].name == "Nom"

@@ -402,6 +402,28 @@ class IconCatalogRepository:
             ).fetchone()
         return self._record_from_row(row) if row is not None else None
 
+    def get_icon_reference(
+        self,
+        source_id: UUID,
+        resource_key: GameResourceKey,
+        pack_identifier: str,
+    ) -> IconCatalogRecord | None:
+        key_text = (
+            f"{resource_key.type:08X}:{resource_key.group:08X}:"
+            f"{resource_key.instance:016X}"
+        )
+        with self.read_connection() as connection:
+            row = connection.execute(
+                """
+                SELECT * FROM icon_records
+                WHERE resource_key = ? AND pack_identifier = ?
+                ORDER BY CASE WHEN source_id = ? THEN 0 ELSE 1 END, record_id
+                LIMIT 1
+                """,
+                (key_text, pack_identifier, str(source_id)),
+            ).fetchone()
+        return self._record_from_row(row) if row is not None else None
+
     def list_packs(self) -> list[str]:
         with self.read_connection() as connection:
             rows = connection.execute(

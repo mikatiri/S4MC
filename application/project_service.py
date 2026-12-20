@@ -3,6 +3,7 @@
 from pathlib import Path
 from uuid import UUID
 
+from application.project_asset_service import ProjectAssetService
 from domain.elements import ProjectElement, Trait
 from domain.project import Project
 from storage.project_repository import ProjectRepository
@@ -60,8 +61,13 @@ class TraitService:
 
 
 class ProjectService:
-    def __init__(self, repository: ProjectRepository) -> None:
+    def __init__(
+        self,
+        repository: ProjectRepository,
+        asset_service: ProjectAssetService | None = None,
+    ) -> None:
         self._repository = repository
+        self._asset_service = asset_service or ProjectAssetService()
 
     def create_project(
         self, path: Path, name: str, description: str = ""
@@ -82,7 +88,19 @@ class ProjectService:
     def open_project(self, path: Path) -> Project:
         return self._repository.open(path)
 
-    def save_project(self, path: Path, project: Project) -> Project:
+    def save_project(
+        self,
+        path: Path,
+        project: Project,
+        source_path: Path | None = None,
+    ) -> Project:
+        if source_path is not None:
+            source = Path(source_path).expanduser().resolve()
+            target = Path(path).expanduser().resolve()
+            if source != target:
+                self._asset_service.copy_referenced_assets(
+                    source_path, path, project
+                )
         return self._repository.save(path, project)
 
     def update_project_details(

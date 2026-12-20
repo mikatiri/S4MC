@@ -20,7 +20,7 @@ from application.icon_html_importer import (
     inspect_html_source,
     iter_html_cards,
 )
-from domain.elements import GameResourceKey
+from domain.elements import GameResourceKey, IconCatalogReference
 from domain.icon_catalog import IconCatalogImportSummary, IconCatalogRecord
 from storage.icon_catalog_repository import (
     IconCatalogCacheLimitError,
@@ -165,6 +165,15 @@ class IconCatalogService:
         return self._repository.image_path(
             record.thumbnail_cache_key if thumbnail else record.image_cache_key,
             thumbnail=thumbnail,
+        )
+
+    def find_icon_reference(
+        self, reference: IconCatalogReference
+    ) -> IconCatalogRecord | None:
+        return self._repository.get_icon_reference(
+            reference.source_id,
+            reference.resource_key,
+            reference.pack_identifier,
         )
 
     def _build_record(

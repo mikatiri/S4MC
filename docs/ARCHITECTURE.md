@@ -1,6 +1,6 @@
 # Архитектура S4MC
 
-Статус: project core, Trait model/editor и отдельный импорт/просмотр каталога иконок реализованы и проверены на macOS ARM64. Каталог не изменяет Trait и не подтверждает игровые настройки. Buff, игровая генерация и resource export не реализованы. S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
+Статус: project core, Trait model/editor, portable user-image assets и привязка отдельного Icon Catalog reference реализованы и проверены тестами на macOS ARM64. Иконка каталога не назначает Trait Game Resource Key и не подтверждает игровые настройки. Buff, игровая генерация и resource export не реализованы. S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
 Дата: 20 декабря 2026 года
 Исходные требования: [Техническое задание](../Техническое_задание.md)
 Выводы и ограничения исследования: [TECHNICAL_RESEARCH.md](./TECHNICAL_RESEARCH.md)
@@ -78,40 +78,33 @@ worklog/              dated record of completed user requests
 
 `IconCatalogService` преобразует только проверенные карточки в отдельные локальные записи. `IconCatalogRepository` хранит 64-битный Instance как 16-значную hex-строку (не SQLite signed INTEGER), source ID, pack identifier, source texture metadata и пути к content-addressed PNG/thumbnail cache. База и cache размещаются в app-data, вне переносимого project JSON; общий cache ограничен 512 MiB. Импорт транзакционный, повторный импорт того же canonical source обновляет существующие записи по source ID + TGI.
 
-`IconBrowserDialog` загружает страницы по 60 записей и миниатюры только видимой страницы. Он позволяет искать по имени/TGI, фильтровать по pack identifier, просматривать preview и подтверждать выбор записи. Выбор пока только возвращает запись вызывающему коду: Trait/resource-key integration намеренно не реализована, а присутствие иконки в каталоге не является доказательством валидности Trait tuning.
+`IconBrowserDialog` загружает страницы по 60 записей и миниатюры только видимой страницы. Он позволяет искать по имени/TGI, фильтровать по pack identifier, просматривать preview и подтверждать выбор записи. Trait Editor хранит подтвержденный выбор как отдельный `IconCatalogReference` с source ID, TGI и metadata; запись не копирует изображение каталога в проект, не заполняет `Trait.resource_key` и не является доказательством валидности Trait tuning. На другом компьютере для preview потребуется соответствующий локальный каталог.
 
 ## 4. Основные контракты данных
 
 ### Проект
 
-Целевая модель `Project` может владеть метаданными, настройками экспорта, коллекциями typed elements, локализациями и ссылками. Реализованная schema version 2 содержит `schema_version`, `project_id`, `name`, `description`, `created_at`, `updated_at` и typed `elements` (по умолчанию пустой список). Явная миграция schema v1 оборачивает прежние неизвестные словари как preserved legacy payload; она не отбрасывает их поля. Не подтвержденные игровые настройки не добавлены. Проект открывается из переносимого JSON; перенос не требует SQLite.
+Реализованная schema version 3 содержит `schema_version`, `project_id`, `name`, `description`, `created_at`, `updated_at` и typed `elements` (по умолчанию пустой список). Явные последовательные миграции поддерживают schema v1→v2→v3; неизвестные legacy elements и прежние localization values сохраняются. Миграция v2→v3 добавляет необязательное поле catalog reference, не переписывая существующее содержимое элемента. Не подтвержденные игровые настройки не добавлены. Переносимый JSON не требует SQLite.
 
-Рекомендуемая схема файлов проекта:
+Фактическая структура проекта:
 
 ```text
 <project>/
   project.json
-  elements/
-    traits/<element-id>.json
-    buffs/<element-id>.json
-  resources/
-    tuning/
-    strings/
-    images/
-  exports/
+  assets/
+    icons/<sha256>.<validated-extension>
   .s4mc/
-    metadata/
     backups/
-    cache/
 ```
 
-Конкретный layout будет закреплен тестами и версионируемым `project_version`; несовместимая миграция обязана быть явной. Не хранить все содержимое только в SQLite.
+Элементы сериализуются в `project.json`; отдельные JSON-файлы ресурсов и exports пока не создаются. Проектные пользовательские изображения копируются в `assets/icons/`; SQLite-индекс и кэш Icon Catalog остаются в app-data вне папки проекта. Для Save As копируются только упомянутые в модели project icon assets.
 
 ### Элементы и связи
 
 - Каждый тип имеет собственную Pydantic-модель и схему сериализации.
 - Внутренние ID независимы от отображаемых имен и игровых Resource Keys.
-- Реализован `Trait`: project UUID, authoring name, internal name, description, расширяемая карта локализованных name/description, optional external icon path, optional typed TGI и отдельный пустой tuning container. TGI хранит uint32 type/group и uint64 instance; ключ автоматически не генерируется и не назначается.
+- Реализован `Trait`: project UUID, authoring name, internal name, description, карта локализованных name/description, optional project-relative icon path либо отдельный `IconCatalogReference`, optional typed TGI и пустой tuning container. Пользовательское изображение проверяется техническими пределами, копируется в `assets/icons/` под SHA-256 именем; один лишь переименованный файл не перезаписывает другое содержимое. Эти лимиты не являются доказанными game-export правилами. Старые абсолютные icon paths сохраняются при миграции как legacy references, но зависят от исходного файла и требуют повторного импорта для переносимости. Catalog reference содержит отдельный TGI и provenance metadata, но не присваивает Trait game TGI. `GameResourceKey` хранит uint32 type/group и uint64 instance; ключ автоматически не генерируется и не назначается.
+- UI предлагает locale codes `en_US` и `ru_RU`, которые подтверждены только доступными локальными STBL examples; это не полный или окончательный перечень Sims 4 locales. Неизвестные коды существующих проектов сохраняются и отображаются как unverified. Код языка хранится в модели, независимо от языка интерфейса S4MC.
 - Локальные исследования подтвердили для `trait_Savant` существование `display_name` и `trait_description` STBL labels и Trait→Buff `buff_type` reference. Это не задаёт универсальную схему tuning; `buff_type` и генерация STBL пока не входят в Trait model/editor.
 - Legacy элементы, прочитанные из schema v1, сохраняются в явной opaque-модели и не выдаются за редактируемый Trait.
 - Trait → Buff и прочие связи хранятся ID-ами, проверяются отдельным сервисом и не дублируют вложенные объекты.
@@ -122,7 +115,7 @@ worklog/              dated record of completed user requests
 
 Логическое значение Resource Key — типизированный кортеж `type:uint32`, `group:uint32`, `instance:uint64`; для DBPF-поля эти ширины подтверждены локальными индексами. Для отдельных tuning из Combined Tuning тип выводится по имени `<R>`, group совпадает с group контейнера, а instance берется из `s` записи. Источники Mod Constructor и S4CL описывают разные FNV32/FNV64/high-bit правила; выборки из пяти сторонних mod PACKAGE также дали смешанные результаты. Instance ID generation, salt/seed convention, override precedence и collision handling не подтверждены; до этого генератор не реализовывать.
 
-STBL v5 подтвержден на локальных English/Russian ресурсах: ключ строки — uint32, значение — UTF-8. Локаль задается отдельным STBL Resource Key; внутренний ключ проекта не должен зависеть от перевода. Реализованный payload codec не читает DBPF и не определяет locale самостоятельно.
+STBL v5 подтвержден на локальных English/Russian ресурсах: ключ строки — uint32, значение — UTF-8. Локаль задается отдельным STBL Resource Key; внутренний ключ проекта не должен зависеть от перевода. В интерфейсе пока доступны только проверенные примеры `en_US` и `ru_RU`; перечень неполный, а старые неизвестные locale codes сохраняются. Реализованный payload codec не читает DBPF и не определяет locale самостоятельно.
 
 Combined Tuning — контейнер с отдельными tuning-записями под `<R n="trait">`/`<R n="buff">`; shared `<r x>` ссылаются на узлы `<g>`, а `T` может содержать значения/ID других tuning, например `buff_type`. Экспорт должен строить явный граф ресурсов и не трактовать все ссылки как вложенные объекты. DeltaBuild согласуется с patch overlay над FullBuild, но реальный runtime load order остается гипотезой до проверки в игре; каталог обязан сохранять source/provenance для каждого конфликтующего TGI. SimData — отдельный `DATA` ресурс со схемой полей. Для пользовательских Trait/Buff экспорт парного SimData рекомендуется как безопасная политика; его обязательность для runtime пока не доказана.
 
@@ -134,7 +127,8 @@ XML-resource хранит исходный текст, его происхожд
 
 Реализованные application-level use cases:
 
-- `ProjectService`: create/open/save, проектные метаданные, версионирование и backups.
+- `ProjectService`: create/open/save, проектные метаданные, версионирование, backups и Save As для referenced project assets.
+- `ProjectAssetService`: проверка пользовательских raster images и управление project-relative assets.
 - `TraitService`: добавить, обновить и удалить typed Trait внутри `Project`.
 - `IconCatalogService`: импортировать HTML-каталог, искать записи, перечислять packs и выдавать пути к локальным изображениям.
 
@@ -209,8 +203,9 @@ Project bootstrap и минимальный Trait create/edit/delete/save/reopen
 
 | Решение | Состояние | Причина |
 |---|---|---|
-| Минимальное portable project bootstrap | Реализован | Python 3.12, Pydantic Project schema v2, JSON repository с явной v1→v2 migration, legacy payload preservation, atomic save/backup и PySide6 New/Open/Save; Windows еще не проверялась. |
-| Trait domain model/editor | Реализован на подтвержденном authoring scope | Typed Trait, уникальный project element UUID, расширяемая локализация, optional external icon path/TGI и пустой tuning; игровые ID, STBL и XML не генерируются. |
+| Минимальное portable project bootstrap | Реализован | Python 3.12, Pydantic Project schema v3, JSON repository с последовательными migrations v1→v3, legacy payload preservation, atomic save/backup и PySide6 New/Open/Save; Windows еще не проверялась. |
+| Trait domain model/editor | Реализован на подтвержденном authoring scope | Typed Trait, уникальный project element UUID, locale-code localization, relative user image asset или separate catalog reference, optional TGI и пустой tuning; игровые ID, STBL и XML не генерируются. |
+| Trait save and image UX | Реализован | Save Trait коммитит draft в модель проекта; Save Project/Save As сохраняет JSON. Dirty/invalid drafts участвуют в close prompt. Пользовательские изображения валидируются и копируются, catalog reference сохраняет metadata отдельно; PACKAGE export не реализован. |
 | Модели отдельных типов и application services | Принято | Соответствует ТЗ и сохраняет независимость от GUI/форматов. |
 | Проект в JSON, SQLite только для индекса/настроек | Принято | Проект переносим между компьютерами. |
 | Сначала локальное подтверждение игровых форматов | Принято | Общедоступных материалов недостаточно для безопасной генерации. |
@@ -219,6 +214,6 @@ Project bootstrap и минимальный Trait create/edit/delete/save/reopen
 | SimData export policy | Рекомендация принята | Все локальные Trait/Buff из Delta Combined Tuning имеют парный SimData; экспортировать его, пока не доказана возможность безопасно опустить. |
 | Выбор библиотеки DBPF/PACKAGE | S4TK — исследовательский кандидат, интеграция заблокирована | macOS round-trip прошел на FullBuild/DeltaBuild и двух user-mod пакетах; неизвестные payload/TGI сохранены, но не все known codecs проверены. Delta DATA стабильно читается после нормализации в XML, но бинарные поля и исходный encoding не гарантированы. Windows, memory/input controls, npm compatibility, license review и проверка в игре остаются gates для package integration, не для общего core. |
 | Порядок платформ | macOS-first, Windows mandatory before release | Core, UI и интеграционные итерации идут на macOS; Windows install/build/test выполняются на near-final версии после macOS validation и остаются обязательным release gate. |
-| Legacy project elements | Opaque preservation during schema v1→v2 | Старые нераспознанные элементы не теряются при миграции и не отображаются как Trait. |
+| Legacy project elements | Opaque preservation during schema v1→v3 | Старые нераспознанные элементы не теряются при последовательной миграции и не отображаются как Trait. |
 | XML unknown-node round-trip | Открыто для реализации | Нельзя допустить потери пользовательских конструкций. |
 | Поддерживаемая версия игрового Python | Открыто | ТЗ указывает 3.7, но актуальная версия runtime не проверена. |

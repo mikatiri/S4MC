@@ -1,5 +1,9 @@
 # Журнал работ — Trait domain model и редактор
 
+> Историческая запись о первом Trait Editor. Сохранена без переписывания;
+> описание внешних icon paths и первоначального save flow устарело и
+> актуализировано в [журнале Trait UX/assets](./2026-12-20-trait-ux-assets.md).
+
 - **Дата:** 20 декабря 2026
 - **Этап:** первый typed game-element authoring flow.
 - **Проверенная платформа:** macOS ARM64, Python 3.12.10.
