@@ -1,0 +1,12 @@
+{
+  "name": "s4mc-s4tk-research",
+  "private": true,
+  "description": "Reproducible, isolated DBPF round-trip research for S4MC",
+  "engines": {
+    "node": ">=18.16.0"
+  },
+  "dependencies": {
+    "@s4tk/compression": "0.2.0",
+    "@s4tk/models": "0.6.14"
+  }
+}

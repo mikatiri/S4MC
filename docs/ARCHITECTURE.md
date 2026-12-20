@@ -1,6 +1,6 @@
 # Архитектура S4MC
 
-Статус: архитектура уточнена после read-only проверки The Sims 4 `1.130.87.1220`; S4TK выбран предварительным DBPF-кандидатом, интеграция экспорта остается открытой
+Статус: архитектура уточнена после read-only проверки The Sims 4 `1.130.87.1220`; S4TK 0.6.14 прошел исследовательские round-trip на macOS, но интеграция экспорта остается заблокированной
 Дата: 20 декабря 2026 года
 Исходные требования: [Техническое задание](../Техническое_задание.md)
 Выводы и ограничения исследования: [TECHNICAL_RESEARCH.md](./TECHNICAL_RESEARCH.md)
@@ -106,7 +106,7 @@ worklog/              dated record of completed user requests
 
 ### Resource Key и локализация
 
-Логическое значение Resource Key — типизированный кортеж `type:uint32`, `group:uint32`, `instance:uint64`; для DBPF-поля эти ширины подтверждены локальными индексами. Для отдельных tuning из Combined Tuning тип выводится по имени `<R>`, group совпадает с group контейнера, а instance берется из `s` записи. Новые instance IDs, hashing/salt, byte order writer и collision handling остаются неподтвержденными.
+Логическое значение Resource Key — типизированный кортеж `type:uint32`, `group:uint32`, `instance:uint64`; для DBPF-поля эти ширины подтверждены локальными индексами. Для отдельных tuning из Combined Tuning тип выводится по имени `<R>`, group совпадает с group контейнера, а instance берется из `s` записи. Источники Mod Constructor и S4CL описывают разные FNV32/FNV64/high-bit правила; выборки из пяти сторонних mod PACKAGE также дали смешанные результаты. Instance ID generation, salt/seed convention, override precedence и collision handling не подтверждены; до этого генератор не реализовывать.
 
 STBL v5 подтвержден на локальных English/Russian ресурсах: ключ строки — uint32, значение — UTF-8. Локаль задается отдельным STBL Resource Key; внутренний ключ проекта не должен зависеть от перевода. Реализованный payload codec не читает DBPF и не определяет locale самостоятельно.
 
@@ -131,7 +131,7 @@ XML-resource хранит исходный текст, его происхожд
 - `TuningSerializer`: typed resource ↔ XML text только для проверенных типов.
 - `StblSerializer`: localization model ↔ STBL bytes после проверки формата.
 - `SimDataReader`: typed SimData schema/resource inspection; SimData writer включать в export для связанного Trait/Buff, пока runtime-тест не подтвердит, что он не требуется.
-- `PackageWriter`: add resources, write package, reopen/read back. S4TK выбран лучшим исследовательским кандидатом после проверки сохранения unknown payload, но интеграция остается закрытой до оценки памяти, Windows-проверки, аудита транзитивных лицензий и проверки известных ресурсов.
+- `PackageWriter`: add resources, write package, reopen/read back. S4TK 0.6.14 прошел воспроизводимый read/write/read на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS, сохранил TGI/проверенные unknown payload и стабильно сериализовал повторные outputs. Это не подтверждает все known resources; DATA Combined Tuning нормализуется в XML. Windows не тестировалась; memory profile, seven npm audit findings, две зависимости без license metadata и отсутствие in-game validation блокируют интеграцию.
 
 Ошибки не маскируются. Сервис возвращает diagnostics либо поднимает типизированную ошибку, а UI показывает ее пользователю. «Успешная» заглушка или пустой PACKAGE недопустимы.
 
@@ -193,6 +193,6 @@ XML-resource хранит исходный текст, его происхожд
 | STBL v5 payload reader/writer | Реализован и unit-tested | Заголовок, UTF-8, длины и ключи подтверждены на локальных English/Russian ресурсах; пакетная компрессия отделена. |
 | Combined Tuning XML/DATA reader | Исследовано | FullBuild XML и DeltaBuild DATA представлены одним TGI; Delta как patch overlay — рабочая гипотеза без runtime-подтверждения. |
 | SimData export policy | Рекомендация принята | Все локальные Trait/Buff из Delta Combined Tuning имеют парный SimData; экспортировать его, пока не доказана возможность безопасно опустить. |
-| Выбор библиотеки DBPF/PACKAGE | Кандидат выбран, интеграция открыта | S4TK 0.6.14 прошел read/write/read на двух локальных пакетах с сохранением unknown payload; память, Windows и известные ресурсы требуют дальнейших gates. |
+| Выбор библиотеки DBPF/PACKAGE | S4TK — исследовательский кандидат, интеграция заблокирована | Mac round-trip прошел на FullBuild/DeltaBuild и двух user-mod пакетах; неизвестные payload/TGI сохранены, но не все known codecs проверены. Delta DATA пишется как XML; Windows, память, security/license review и проверка в игре остаются gates. |
 | XML unknown-node round-trip | Открыто для реализации | Нельзя допустить потери пользовательских конструкций. |
 | Поддерживаемая версия игрового Python | Открыто | ТЗ указывает 3.7, но актуальная версия runtime не проверена. |

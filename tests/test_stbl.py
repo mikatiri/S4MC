@@ -79,6 +79,51 @@ class STBLTests(unittest.TestCase):
         with self.assertRaises(STBLFormatError):
             parse_stbl(invalid_flags)
 
+    def test_rejects_truncated_file_header(self) -> None:
+        payload = serialize_stbl((StringTableEntry(1, "value"),))
+
+        with self.assertRaisesRegex(STBLFormatError, "header is truncated"):
+            parse_stbl(payload[:20])
+
+    def test_rejects_nonzero_reserved_header_bytes(self) -> None:
+        payload = bytearray(serialize_stbl(()))
+        payload[15] = 1
+
+        with self.assertRaisesRegex(STBLFormatError, "reserved header bytes"):
+            parse_stbl(payload)
+
+    def test_rejects_internal_compression_flag(self) -> None:
+        payload = bytearray(serialize_stbl(()))
+        payload[6] = 1
+
+        with self.assertRaisesRegex(STBLFormatError, "Internally compressed"):
+            parse_stbl(payload)
+
+    def test_rejects_mismatched_string_length(self) -> None:
+        payload = bytearray(serialize_stbl((StringTableEntry(1, "value"),)))
+        struct.pack_into("<I", payload, 17, 1)
+
+        with self.assertRaisesRegex(STBLFormatError, "string length does not match"):
+            parse_stbl(payload)
+
+    def test_rejects_entry_count_mismatch(self) -> None:
+        payload = bytearray(serialize_stbl((StringTableEntry(1, "value"),)))
+        struct.pack_into("<Q", payload, 7, 2)
+
+        with self.assertRaisesRegex(STBLFormatError, "entry count exceeds"):
+            parse_stbl(payload)
+
+    def test_rejects_malformed_entry_headers(self) -> None:
+        payload = serialize_stbl((StringTableEntry(1, "value"),))
+
+        with self.assertRaises(STBLFormatError):
+            parse_stbl(payload[:27])
+
+        invalid_value_length = bytearray(payload)
+        struct.pack_into("<H", invalid_value_length, 26, 0xFFFF)
+        with self.assertRaisesRegex(STBLFormatError, "value is truncated"):
+            parse_stbl(invalid_value_length)
+
     def test_rejects_invalid_entries_and_trailing_data(self) -> None:
         payload = serialize_stbl((StringTableEntry(1, "value"),))
         with self.assertRaises(STBLFormatError):

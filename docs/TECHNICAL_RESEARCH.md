@@ -5,9 +5,9 @@
 
 ## Краткий вывод
 
-Локальная установка The Sims 4 найдена и проверена только на чтение; версия `1.130.87.1220`. На реальных ресурсах подтверждены структура Combined Tuning, примеры Trait/Buff, связанные SimData, STBL v5, ключи локализации и части TGI. Извлеченные игровые bytes в репозиторий не добавлялись.
+Локальная The Sims 4 `1.130.87.1220` и Mods проверялись только для чтения; игровые и сторонние payload в репозиторий не копировались. Подтверждены STBL v5, Combined Tuning в XML и DATA, примеры Trait/Buff/SimData и round-trip через S4TK 0.6.14 на FullBuild, DeltaBuild и двух отдельных пользовательских PACKAGE. Неизвестные payload и TGI сохранились; повторные выходы стабильны, но семантически проверялись только выбранные распознаваемые типы, не весь набор типов.
 
-Практическая проверка выделила `@s4tk/models` как наиболее перспективный DBPF-кандидат: read/write/read на двух локальных пакетах сохранил неизвестные ресурсы и их сжатые payload побайтно. Это пока не production-решение для Python-приложения: библиотека на TypeScript/Node, pre-release, а полная семантическая сохранность известных ресурсов и Windows-сборка не подтверждены. Приоритет DeltaBuild над FullBuild следует из patch-семантики и содержимого локальных пакетов, но не подтвержден отдельным runtime-тестом. Для пользовательских Trait/Buff рекомендуется экспортировать парный SimData, однако обязательность для загрузки в игре не доказана. Игровые ресурсы EA не следует включать в распространяемый репозиторий или библиотеку S4MC.
+S4TK остается исследовательским кандидатом, не production-зависимостью: Windows не тестировалась; DeltaBuild требует существенной памяти; npm audit нашел 7 advisories. У двух транзитивных package manifests нет поля `license`, хотя их приложенные LICENSE-файлы проверены и содержат MIT. Эксперименты с five user-mod PACKAGE и исходниками показывают разные FNV32/FNV64/high-bit схемы и противоречивые рекомендации. Алгоритм ID, runtime-приоритет DeltaBuild, необходимость SimData, интеграция Node/Python и корректность PACKAGE в игре остаются открытыми. GUI, модели приложения, редакторы и генераторы не создавались.
 
 ## Проведенная проверка
 
@@ -65,11 +65,19 @@ README заявляет лицензию **CC BY 4.0**. Это позволяе�
 | `SimulationFullBuild0.package` | 59 820 | 42 739 | 24 788 352 → 24 296 997 bytes | Число ресурсов совпало; все unknown compressed payload побайтно совпали. |
 | `SimulationDeltaBuild0.package` | 132 250 | 91 573 | 70 628 857 → 66 519 201 bytes | Число ресурсов совпало; все unknown compressed payload побайтно совпали. |
 
-Это доказывает сохранение неизвестных ресурсов на этих двух пакетах, но не идентичность всего PACKAGE: выходные размеры изменились, поскольку известные ресурсы могут быть повторно сериализованы/сжаты. DeltaBuild потребовал Node heap 4 GiB и явного освобождения первого разобранного объекта перед повторным чтением; с heap по умолчанию тест завершился OOM. Поэтому без ограничения памяти и потокового/инкрементального подхода библиотека может быть слишком прожорливой для desktop-интеграции.
+Повторная проверка воспроизводимым runner-ом из [`research/s4tk`](../research/s4tk/README.md) уточнила результаты. На FullBuild вход 24 788 352 bytes, выход 24 296 997 bytes; 59 820 ресурсов, из них 42 739 raw/unknown. На DeltaBuild вход 70 628 857 bytes, выход 66 519 201 bytes; 132 250 ресурсов, из них 91 573 raw/unknown. В обоих входных пакетах и после двух циклов совпали полный TGI set и compressed payload всех raw resources; два повторных выходных PACKAGE побайтно совпали. Размеры входа и выхода отличаются, поэтому весь PACKAGE не byte-identical.
 
-**Решение по DBPF:** S4TK — лучший из изученных кандидатов для последующей изолированной DBPF-реализации, потому что это единственный из сравнения с успешным реальным round-trip и точным сохранением unknown payload. Это не означает, что его нужно немедленно добавлять в зависимости: S4MC написан на Python, а Node sidecar, целевой runtime, Windows, транзитивные лицензии и семантика всех сериализуемых типов требуют отдельных gates. S4Py не дает сопоставимой проверки неизвестных ресурсов/зрелости; s4pi GPLv3 и Windows/.NET-ориентирован; s4pi-reforged не заявляет готовую поддержку macOS; s4penguin пока неполон. Пока эти gates закрыты не будут, `PackageWriter` остается за интерфейсом, а экспорт не объявляется готовым.
+На каждом игровом PACKAGE runner также проверил hash одного распознанного ресурса на класс (XML, SimData и ObjectDefinition, если тип был в пакете), их распознаваемые type counts и семантическую нормализацию Combined Tuning. Это ограниченные probes, а не исчерпывающая проверка каждого известного ресурса. FullBuild Combined Tuning: 84 группы, 20 351 tuning, 141 Trait, 1 787 Buff; на входе и выходе XML. DeltaBuild: 122 группы, 47 198 tuning, 695 Trait, 4 695 Buff; исходный DATA v`0x0101` после записи S4TK становится XML. Повторный output стабилен, но сохранение исходного binary encoding DATA не подтверждено и фактически не выполняется.
 
-**Следующий технический gate:** проверить выход S4TK на известных типах, включая Delta Combined Tuning, убедиться в приемлемом потреблении памяти, повторить read/write/read на Windows и проверить созданный пакет в Sims 4 Studio/игре. Исходные игровые файлы во время теста не изменялись.
+Два пользовательских PACKAGE были протестированы отдельно, с явной provenance `user-mod`, без извлечения payload в репозиторий: один содержал 51 ресурс (29 XML, 4 SimData, 18 STBL, без raw unknown), второй — 184 ресурса (34 XML, 16 SimData, 126 STBL, 7 DDS, один raw unknown). TGI сохранились; raw unknown во втором пакете совпал побайтно; оба output совпали побайтно с соответствующими входами и повторными сериализациями. Эти два примера не представляют все Mods.
+
+По checkpoint-измерениям FullBuild занимал до ~1.14 GiB RSS; DeltaBuild достигал ~1.52 GiB RSS при parse/write checkpoints и ~2.59 GiB V8 heap used при повторном чтении. Eager `toTuning()` для всех 47 198 записей Delta завершился OOM при heap 4 GiB; runner считает узлы прямо в DOM, не создавая массив из всех tuning-моделей. Это существенное ограничение для полного извлечения/редактирования Combined Tuning.
+
+**Решение по DBPF:** S4TK 0.6.14 — ведущий кандидат для изолированного исследовательского adapter-а, не выбранная production dependency. Lockfile фиксирует 46 packages. macOS dependency scan не нашел native binaries, OS/CPU restrictions или install scripts; `npm audit` сообщил 7 advisories (1 low, 6 moderate, без high/critical). У `exif-parser@0.1.12` и `silent-dxt-js@0.0.3` отсутствует поле `license` в package manifest, но оба приложенных LICENSE-файла проверены и содержат MIT. Перед распространением все равно нужен license notice review. Локальная npm audit не является полным аудитом безопасности. Node bridge, dependency security review, exhaustive known-resource semantics, Windows и проверка в S4S/игре остаются блокерами интеграции.
+
+### Пользовательские Mods: отдельный источник
+
+В `Documents/Electronic Arts/The Sims 4/Mods` инвентаризированы 1 904 `.package` и 88 `.ts4script`. Выбранные `.package` использовались отдельно от оригинальной игры как дополнительные примеры структуры, TGI и hashing; каждый запуск runner-а помечался `user-mod`. Содержимое TS4SCRIPT не читалось и не запускалось. Ни один package mod payload не копировался в S4MC. Будущая функция анализа Mods должна оставаться отдельной от каталога оригинальной игры.
 
 ### XML Tuning для Trait и Buff
 
@@ -94,7 +102,17 @@ S4TK описывает Combined Tuning как контейнер, где тип
 
 ### STBL и Resource Key
 
-На выбранных ресурсах подтвержден логический TGI-кортеж `type:uint32`, `group:uint32`, `instance:uint64`. Для записей внутри Combined Tuning тип и группа восстанавливаются по контейнеру/узлу `<R>`, а `s` задает наблюдаемый instance ID. Для генерации новых ID, FNV hashing/salt и коллизий требуется отдельная проверка.
+На выбранных ресурсах подтвержден логический TGI-кортеж `type:uint32`, `group:uint32`, `instance:uint64`. Для записей внутри Combined Tuning тип и группа восстанавливаются по контейнеру/узлу `<R>`, а `s` задает наблюдаемый instance ID. DBPF resource TGI, tuning identity `<i,s>` и STBL string key — разные уровни идентификаторов; их нельзя смешивать в одном генераторе.
+
+### Новые tuning Instance ID: hashing, override и коллизии
+
+Исходник Mod Constructor 5 [`FNVHasher.cs`](https://github.com/Zerbu/Mod-Constructor-5/blob/ab7df5b0aa89a9d2e74054653093ee33a04ab10f/Constructor5.Base/ExportSystem/Tuning/FNVHasher.cs) реализует FNV-1 для ASCII lowercase и отдельные FNV24/FNV32/FNV64 helper-ы с фиксированными стандартными offset bases. Параметр `highBit` не является salt: реализация ставит старший бит через OR; отдельного seed/salt-аргумента в этом helper-е нет. В S4CL [`CommonResourceUtils`](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/a36107dbf1fab0b8e4bd1a87b1bdaadd41d5d8a5/Scripts/sims4communitylib/utils/common_resource_utils.py) имеет параметр `seed` (по умолчанию FNV offset basis), обрабатывает lowercase UTF-8 bytes и тоже предлагает `high_bit`; это начальное состояние конкретного helper-а, не доказательство общего per-mod salt runtime. [S4CL guide](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/a36107dbf1fab0b8e4bd1a87b1bdaadd41d5d8a5/Documents/GitHub/WhenToUseFNV32And64.txt) говорит «обычно FNV64», перечисляет типы, для которых используют FNV32, и отдельно рекомендует high bit только для некоторых clone-ресурсов. `CreateCustomTrait` также упоминает `LIFESTYLE` среди FNV32 случаев, которого нет в общем списке, а custom Trait/Buff tutorials просят отключать high bit, что расходится с Mod Constructor generator path. String-table string key (FNV32) и STBL resource instance ID (FNV64 in the tutorial) — разные уровни ключей. Эти различия не дают общей нормативной спецификации.
+
+Read-only анализ пяти user-mod PACKAGE (не игровых ресурсов) проверил 287 tuning XML `<I>` nodes: resource TGI instance совпал с XML `s` у всех 287. Три Trait-focused package одной creator-family содержали 99 nodes; 98 совпали с FNV32+high-bit Mod Constructor candidate, один — нет. В package с 154 tuning nodes FNV64+high-bit совпал у 154/154; в другом package из 34 nodes 29 совпали с FNV32+high-bit и 5/34 с FNV64+high-bit. Сравнение сделано с Mod Constructor ASCII algorithm, не доказывает универсальность, особенно для non-ASCII имен, и не устанавливает правила для всех tuning types. Payload и индивидуальные имена/ID mods в репозиторий не копировались.
+
+В [ElementTuning.cs](https://github.com/Zerbu/Mod-Constructor-5/blob/ab7df5b0aa89a9d2e74054653093ee33a04ab10f/Constructor5.Base/ExportSystem/Tuning/Utilities/ElementTuning.cs) Mod Constructor строит имя из project ID и user-facing ID, добавляет suffix при необходимости, а автоматически вычисленный ключ отправляет в FNV32 с `highBit=true`; также учитывает `Force31BitKey`. FNV64 — отдельный helper класса `FNVHasher`. `InstanceKeyOverride` применяется как явно заданный ключ; локализация интерфейса прямо говорит о default replacements. Это описывает поведение Mod Constructor, но не runtime load/override semantics игры и не общий алгоритм сообщества. S4CL рекомендует делать имена уникальными для снижения риска конфликтов; проверенного общего collision detector или автоматического re-key rule не найдено.
+
+**Итог:** hashing, bit width, high-bit convention и override зависят от вида ресурса/инструмента и остаются недостаточно подтвержденными для генератора. Генератор ID не реализовывался. Нужны больше независимых эталонных примеров и проверка получившихся ключей в игре; collisions следует диагностировать, а не автоматически разрешать без установленного правила.
 
 Примеры ключей из `SimulationDeltaBuild0.package`:
 
@@ -109,7 +127,7 @@ S4TK описывает Combined Tuning как контейнер, где тип
 
 Проверенные STBL: English `220557DA:00000000:0054935F2685AD48` и Russian `220557DA:00000000:1254935F2685AD48` из `Strings_ENG_US.package` и `Strings_RUS_RU.package`. После распаковки ресурсы имеют сигнатуру `STBL`, версию `5`, UTF-8 строки и 32-битные ключи. Поля `display_name`, `trait_description`, `buff_name` и `buff_description` указывают на ключи, а не хранят локализованный текст внутри tuning. Для выбранной пары Savant подтверждены ключи Trait `0x1C036383`, `0x974013BD` и Buff `0xD3173493`, `0x3B86D83C`; все четыре присутствуют и в English, и в Russian STBL.
 
-Форматный payload STBL отделен от DBPF-сжатия. В проверенном ресурсе STBL v5 заголовок имеет 21 байт; строки записываются с 32-битным ключом, нулевым флагом и 16-битной длиной UTF-8. Поле общей длины считает байты строк плюс один на запись; все 58 467 записей English STBL имели нулевые flags, уникальные ключи и нулевой reserved field. В `sims4/strings/stbl.py` реализованы reader/writer этой полезной нагрузки; модуль не открывает DBPF. Синтетические unit tests покрывают пустую строку, границу `0xFFFF` UTF-8 bytes для ASCII и многобайтного Unicode, отказ при `0x10000`, непрозрачные форматные токены и повторный parse/serialize с идентичными bytes; также выполнялось in-memory чтение локальных English/Russian STBL.
+Форматный payload STBL отделен от DBPF-сжатия. В проверенном ресурсе STBL v5 заголовок имеет 21 байт; строки записываются с 32-битным ключом, нулевым флагом и 16-битной длиной UTF-8. Поле общей длины считает байты строк плюс один на запись; все 58 467 записей English STBL имели нулевые flags, уникальные ключи и нулевой reserved field. В `sims4/strings/stbl.py` реализованы reader/writer этой полезной нагрузки; модуль не открывает DBPF. Одиннадцать unit tests покрывают пустую строку, границу `0xFFFF` UTF-8 bytes для ASCII и Unicode, отказ при `0x10000`, форматные токены, повторный parse/serialize, поврежденные заголовки файла/записей, reserved bytes, внутреннее сжатие, несовпадение `string_length` и количества записей. Сериализация не менялась. Также выполнялось in-memory чтение локальных English/Russian STBL.
 
 Поля `icon` ссылаются на отдельный PNG Resource Key; другие игровые поля могут ссылаться на аудио и иные ресурсы. Эти payload не нужны, чтобы разобрать структуру tuning, SimData и STBL, но могут потребоваться игре для соответствующей функции/отображения. В репозитории сохраняются только синтетические тесты и метаданные ключей, не извлеченные ресурсы и не тексты EA.
 
@@ -139,15 +157,39 @@ S4TK описывает Combined Tuning как контейнер, где тип
 6. **Qt/PySide:** официальная документация указывает LGPLv3/GPLv3 или коммерческую лицензию. Обязателен отдельный checklist упаковки и юридическая проверка выбранного варианта распространения.
 7. **S4TK models:** MIT, но проект обозначен авторами как pre-release. Использовался как независимый справочник и временный инструмент пакетных round-trip проверок; в S4MC код или игровые payload не копировались.
 
+## Итог статусов исследования
+
+### Экспериментально подтверждено
+
+- Локальный build `1.130.87.1220`, выбранная Trait/Buff/SimData/STBL структура и Combined Tuning одного TGI в FullBuild XML и Delta DATA; исходники игры и Mods не менялись.
+- Python STBL suite: 11 unit tests проходят, включая требуемые поврежденные заголовки; сериализация не менялась.
+- S4TK 0.6.14 round-trip на FullBuild, DeltaBuild и двух user-mod PACKAGE: сохранение TGI и raw unknown compressed payload на проверенных пакетах, стабильная повторная сериализация, выбранные known-type probes.
+- Combined DATA v`0x0101` парсится и при записи нормализуется в XML; Delta DOM содержит 47 198 tuning records.
+- Пять отдельных пользовательских mod PACKAGE дали описанные выше совпадения candidate hashes; пользовательские PACKAGE не смешивались с original game inputs.
+- Locked S4TK dependency tree установился на macOS ARM64/Node 22.14.0; в установленном дереве не обнаружены native binaries, OS/CPU restrictions или install scripts.
+
+### Подтверждено только документацией/исходниками
+
+- FNV-1 variants, ASCII lowercase, optional high-bit OR, InstanceKeyOverride и generated naming описаны в просмотренных Mod Constructor sources; рекомендации по FNV32/FNV64 и high bit расходятся между S4CL tutorials.
+- Node публикует Windows installer; текущие JS dependency manifests не задают OS/CPU restriction. Это обосновывает возможность отдельного теста, но не совместимость S4TK на Windows.
+- Mod Constructor назначает SimData handler для Trait/Buff при экспорте; S4CL tutorial также включает SimData в clone workflow. Это рекомендация инструментов, не runtime-доказательство необходимости.
+
+### Гипотезы и ограничения
+
+- DeltaBuild как override над FullBuild согласуется с локальными данными, но runtime precedence не проверена.
+- FNV/hash/high-bit patterns из сторонних mods являются наблюдаемыми кандидатами, а не общей спецификацией; salt, universal override и collision resolution не установлены.
+- SimData рекомендуется включать для экспортируемых Trait/Buff, но возможность/невозможность загрузки без него в игре не проверялась.
+- Windows S4TK/npm/test execution, все известные resource codecs, S4S/game validation и production suitability не подтверждены. S4TK dependency tree имеет 7 npm audit findings и два package manifest без license metadata.
+- Eagerly materializing все Delta tuning через `toTuning()` превысило 4 GiB heap; memory-efficient application behavior не решено.
+
 ## Нерешенные вопросы и условия перехода к реализации
 
 - Какой диапазон game builds поддерживать, если локальный контрольный build — `1.130.87.1220`?
-- Подтвердить в игре, что DeltaBuild разрешает конфликт с FullBuild как overlay; проверить преобразование DATA Combined Tuning в выходном PACKAGE.
-- Обязателен ли отдельный SimData для пользовательского Trait/Buff при экспорте и загрузке в игре? До этого рекомендуется генерировать парный ресурс.
 - Какие Trait/Buff доступны без DLC и подтверждается ли отсутствие DLC-зависимостей у выбранной пары в runtime?
-- Как формировать новые instance IDs (включая hashing/salt) и проверять коллизии на текущем DBPF corpus?
-- Проверить S4TK на Windows и известных ресурсах, измерить память, проверить транзитивные лицензии и решить, приемлем ли отдельный Node adapter/runtime.
-- Какие STBL locale/language conventions, форматные токены и граничные случаи нужно поддерживать помимо проверенных UTF-8 строк?
+- Подтвердить в игре load order FullBuild/DeltaBuild, runtime необходимость SimData и преобразованный DATA Combined Tuning.
+- Установить per-type instance ID rules, hashing/seed/high-bit conventions, override behavior и collision diagnostics на проверенных fixtures; генератор пока запрещен.
+- Запустить Windows `npm ci` и runner на Windows; проверить известные codecs за пределами выбранных probes, dependency advisories/licenses и приемлемость Node/Python integration.
+- Проверить STBL locale/language conventions на большем наборе реальных локалей; текущий parser/writer ограничен проверенным STBL v5 payload.
 - Подтверждает ли текущий официальный Sims 4 Studio workflow возможность независимой проверки всех нужных ресурсов? Публичный API не найден.
 - Какие версии PySide6/Pydantic/lxml/Pillow/PyInstaller дают воспроизводимые сборки для macOS и Windows (включая Apple Silicon и Windows x64)?
 
@@ -180,6 +222,17 @@ S4TK описывает Combined Tuning как контейнер, где тип
 - [S4TK STBL reader](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/stbl/serialization/read-stbl.ts)
 - [S4TK STBL writer](https://github.com/sims4toolkit/models/blob/main/src/lib/resources/stbl/serialization/write-stbl.ts)
 - [S4TK tuning resource types](https://github.com/sims4toolkit/models/blob/main/src/lib/enums/tuning-resources.ts)
+- [Mod Constructor 5 — FNVHasher.cs](https://github.com/Zerbu/Mod-Constructor-5/blob/ab7df5b0aa89a9d2e74054653093ee33a04ab10f/Constructor5.Base/ExportSystem/Tuning/FNVHasher.cs)
+- [Mod Constructor 5 — ElementTuning.cs](https://github.com/Zerbu/Mod-Constructor-5/blob/ab7df5b0aa89a9d2e74054653093ee33a04ab10f/Constructor5.Base/ExportSystem/Tuning/Utilities/ElementTuning.cs)
+- [Mod Constructor 5 — InstanceKeyOverride wording](https://github.com/Zerbu/Mod-Constructor-5/blob/ab7df5b0aa89a9d2e74054653093ee33a04ab10f/Constructor5.Base/LocalizationSystem/LocalizableTextStringsXML.xml)
+- [Sims4CommunityLibrary — FNV32/FNV64 and high-bit guide](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/a36107dbf1fab0b8e4bd1a87b1bdaadd41d5d8a5/Documents/GitHub/WhenToUseFNV32And64.txt)
+- [Sims4CommunityLibrary — custom Trait guide](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/a36107dbf1fab0b8e4bd1a87b1bdaadd41d5d8a5/Documents/GitHub/CreateCustomTrait.txt)
+- [Sims4CommunityLibrary — custom Buff guide](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/a36107dbf1fab0b8e4bd1a87b1bdaadd41d5d8a5/Documents/GitHub/CreateCustomBuff.txt)
+- [Sims4CommunityLibrary — CommonResourceUtils FNV helpers](https://github.com/DeviantGameMods/Sims4CommunityLibrary/blob/a36107dbf1fab0b8e4bd1a87b1bdaadd41d5d8a5/Scripts/sims4communitylib/utils/common_resource_utils.py)
+- [Node.js Windows installation guidance](https://nodejs.org/en/download)
+- [npm advisory: fast-xml-parser ReDoS](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)
+- [npm advisory: fast-xml-parser quadratic stop-node scan](https://github.com/advisories/GHSA-474x-hrwr-fgx4)
+- [npm advisory: file-type infinite loop](https://github.com/advisories/GHSA-5v7r-6r5c-r473)
 - [Python 3.12 documentation](https://docs.python.org/3.12/)
 - [Qt for Python documentation and licensing](https://doc.qt.io/qtforpython-6/)
 - [PySide6 on PyPI](https://pypi.org/project/PySide6/)

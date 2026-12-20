@@ -1,6 +1,6 @@
 # План разработки MVP S4MC
 
-Статус: уточнен после read-only исследования локальной игры `1.130.87.1220`
+Статус: уточнен после read-only исследования локальной игры и user Mods; приложение и генераторы не начинать до закрытия технических gates
 Дата: 20 декабря 2026 года
 Базовые документы: [исследование](./TECHNICAL_RESEARCH.md), [архитектура](./ARCHITECTURE.md)
 
@@ -13,11 +13,13 @@
 2. **Собрать минимальный fixture set.** Выбрать по одному существующему Trait, Buff, соответствующим tuning/SimData и STBL.
    - Форматный пример выбран: `trait_Savant` → `Buff_Trait_Savant`, оба SimData и English/Russian STBL; TGI и package source описаны в исследовании. DLC/runtime dependency еще не проверена. Payload EA не сохраняется и не публикуется.
 3. **Проверить понятие Resource Key.** Сопоставить тип/группу/instance и отображение в сторонних инструментах; отдельно проверить instance key generation и collisions.
-   - Для выбранных ресурсов подтверждены ширины type/group/instance и вывод key из Combined Tuning. Генерация новых IDs, hashing/salt и collisions остаются открытыми.
+   - Для выбранных ресурсов подтверждены ширины type/group/instance и вывод key из Combined Tuning. Проверены Mod Constructor/S4CL источники и candidate hashes на пяти сторонних mod PACKAGE; правила по type/high-bit расходятся. Генерация ID, salt/seed convention и collision handling остаются открытыми, генератор не реализовывать.
 4. **Сравнить DBPF writers.** Проверить s4pi/s4pe, S4Py и подходящие альтернативы: чтение, запись, сжатие, unknown resource preservation, OS targets, лицензии.
-   - S4TK models 0.6.14 предварительно выбран как лучший кандидат: read/write/read на локальных FullBuild и DeltaBuild сохранил количество ресурсов и все unknown compressed payload побайтно. Интеграция не принята: Python/Node bridge, память DeltaBuild, Windows, известные ресурсы и транзитивные лицензии требуют проверки.
+   - S4TK models 0.6.14 прошел воспроизводимые round-trip на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS: TGI и проверенные raw/unknown payload сохранены, повторные outputs стабильны; выбраны ограниченные known-type probes. Delta DATA v`0x0101` после записи становится XML. Интеграция заблокирована: Node/Python bridge, память/материализация 47k tuning, Windows, непроверенные known codecs, 7 npm audit findings, legal notice review и отсутствие проверки в игре. Два transitive package manifest не указывают license field, но их отдельные LICENSE files прочитаны и содержат MIT.
 5. **Проверить STBL и XML round-trip.** Подтвердить STBL v5, Unicode, format tokens и Combined Tuning XML/DATA.
-   - STBL payload reader/writer реализован; тесты покрывают UTF-8 границу `0xFFFF`, переполнение, Unicode, форматные токены и повторный byte-identical round-trip. Локальные English/Russian STBL проверены in-memory. FullBuild XML и DeltaBuild DATA для одного TGI подтверждены; Delta patch precedence пока только рабочая гипотеза, проверка преобразования/экспорта и поведения в игре открыта.
+   - STBL payload reader/writer реализован; 11 tests покрывают Unicode/длину UTF-8, форматные токены, повторный round-trip, truncated/malformed headers, reserved bytes, внутреннее сжатие, `string_length` и count mismatch. Сериализация не менялась. Локальные English/Russian STBL проверены in-memory. FullBuild XML и DeltaBuild DATA одного TGI подтверждены; S4TK DATA→XML normalization наблюдалась, Delta patch precedence остается гипотезой.
+6. **Отделить original game и user Mods.** Игровые ресурсы брать только из игровых PACKAGE; Mods использовать лишь как provenance-marked дополнительные примеры.
+   - Инвентаризированы 1 904 `.package` и 88 `.ts4script`; содержимое TS4SCRIPT не читалось и не запускалось. Пять отдельных пользовательских PACKAGE использовались для агрегированного hash анализа, два — для round-trip; ни один mod payload не сохранялся в репозитории. Будущий анализ пользовательских PACKAGE должен быть отдельной функцией.
 
 ## Этап 2 — ядро проекта
 
@@ -70,4 +72,4 @@
 
 ## Следующий технический блок
 
-Сначала проверить S4TK на Windows и известных ресурсах, зафиксировать memory profile, оценить Node adapter и транзитивные лицензии; отдельно подтвердить DeltaBuild precedence и SimData-политику в игре. Не начинать production-генерацию PACKAGE до этих gates и проверки результата в Sims 4 Studio/игре. Переход к GUI и полноценным редакторам остается закрыт.
+Windows среда на исследовательском хосте отсутствует: Node.js/npm выполнены только на macOS ARM64. Статический dependency scan не выявил native/OS-specific packages, но это не доказывает Windows-совместимость. Следующие gates: выполнить `npm ci` и runner на Windows; решить security/license findings и memory/Node integration; проверить известные codecs шире выбранных probes; подтвердить Delta priority и SimData в игре; проверить PACKAGE через S4S/игру. Не начинать GUI, application models, editors или ID/PACKAGE generators до закрытия gates.
