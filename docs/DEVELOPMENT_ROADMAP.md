@@ -1,6 +1,6 @@
 # План разработки MVP S4MC
 
-Статус: исследовательский этап достаточно закрыт для начала format-independent core на macOS. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии. DBPF/export и ID generator остаются под отдельными техническими gates.
+Статус: минимальный format-independent project core и базовый GUI-каркас реализованы; этапы 2 и 3 завершены только в пределах этого bootstrap. Trait/Buff models/editors, Resource Key logic и export не создавались. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии. DBPF/export и ID generator остаются под отдельными техническими gates.
 Дата: 20 декабря 2026 года
 Базовые документы: [исследование](./TECHNICAL_RESEARCH.md), [архитектура](./ARCHITECTURE.md)
 
@@ -23,26 +23,27 @@
 
 **Gate этапа 1:** выполнены локальные исследования, необходимые для формата-независимой части. Можно начинать Этап 2 на macOS. Нерешенные игровые форматы не разрешают писать соответствующие генераторы/export adapters, но не блокируют общее ядро. Windows не является gate-ом начала разработки.
 
-## Этап 2 — ядро проекта (macOS-first)
+## Этап 2 — минимальное переносимое ядро проекта (macOS-first)
 
-1. Добавить `pyproject.toml`, поддерживаемую версию Python, dev dependencies и license audit policy.
-2. Создать Pydantic-модели `Project`, `Trait`, `Buff`, localization и domain IDs без игровых полей, не подтвержденных этапом 1.
-3. Реализовать JSON project repository, миграцию schema version и atomic save/backup.
-4. Реализовать типизированное хранение уже заданных Resource Key и проверку известных fixtures; не генерировать новые игровые Instance ID, пока не подтверждены per-type algorithms.
-5. Реализовать relationship service и диагностику dangling references.
-6. Добавить pytest для модели, сохранения/открытия, миграции, ошибок/неизвестных данных и связей.
+1. **Готово:** `pyproject.toml`, Python `3.12`, PySide6/Pydantic, pytest и Ruff.
+2. **Готово в минимальном scope:** Pydantic `Project` с UUID, schema version 1, метаданными, UTC timestamps и пустым `elements`; неподтвержденные игровые поля запрещены.
+3. **Готово:** JSON create/open/save, явные ошибки для поврежденных/несовместимых файлов, migration hook, atomic replace и backup прежней версии.
+   - Migration hook проверен на синтетическом переходе к schema v1; реальных исторических версий, требующих миграции, пока нет.
+4. **Отложено до отдельного подтверждения:** Resource Key хранение и новые Instance ID. Генератор не реализовывать, пока алгоритмы не подтверждены.
+5. **Отложено:** связи Trait/Buff и dangling-reference validation — соответствующие модели пока не входят в bootstrap.
+6. **Готово для bootstrap:** тесты модели, валидации, JSON round-trip, поврежденного JSON, версий схемы, atomic save/backup и миграционного hook.
 
-**Gate:** чистая macOS-среда запускает тесты; test project сохраняется, закрывается и повторно открывается без потери данных. Проверки Windows отложены до near-final gate.
+**Gate минимального ядра пройден на macOS ARM64:** Python 3.12.10, Pydantic 2.14.4; полный `pytest` — 25 passed (включая существующие 11 STBL tests). Ни Trait/Buff domain models, ни Resource Key/export функции этим gate не подтверждаются. Windows проверки отложены до near-final gate.
 
-## Этап 3 — каркас GUI
+## Этап 3 — базовый GUI-каркас (macOS-first)
 
-1. Создать запуск приложения и базовое главное окно PySide6.
-2. Добавить навигацию, project panel, рабочую область, properties panel и нижний output panel.
-3. Связать GUI с ProjectService, не с файловыми сериализаторами напрямую.
-4. Добавить create/open/save project flows и отображение валидаторных сообщений.
-5. Проверить ручной smoke test и сборку на macOS; фиксировать portable APIs и избегать платформенных предположений.
+1. **Готово:** запуск `python -m app.main` и главное окно PySide6.
+2. **Готово:** меню, навигационная панель, центральная рабочая область, панель свойств и нижняя панель сообщений.
+3. **Готово:** GUI вызывает `ProjectService`; прямой JSON I/O в presentation отсутствует.
+4. **Готово:** New/Open/Save/Save As, отображение имени и состояния, стартовый экран и предупреждение о несохраненных изменениях.
+5. **Проверено:** GUI workflow тестируется с offscreen Qt; реальный entry point показал видимое окно в smoke test на macOS ARM64. Упаковка `.app` и Windows GUI пока не проверялись.
 
-**Gate:** создание, закрытие, открытие и сохранение пустого проекта работают на macOS. На Windows тот же сценарий обязателен на near-final версии перед выпуском.
+**Gate bootstrap пройден на macOS:** create/edit/save/reopen покрыты GUI/repository тестами, запуск окна проверен отдельно. Обязательные Windows install/test/build/smoke остаются near-final gate перед выпуском.
 
 ## Этап 4 — редакторы элементов
 
@@ -76,3 +77,5 @@
 ## Следующий технический блок
 
 Windows среда на исследовательском хосте отсутствует; S4TK `npm ci`, tests и runner запускались только на macOS ARM64. Статический dependency scan не выявил native/OS-specific packages, но это не доказывает Windows-совместимость. Windows test/build сознательно перенесен на обязательный near-final/final gate после macOS validation. До DBPF/export integration остаются: OS-level RSS/process isolation и fuzzing, license notice review, Node integration, дополнительные известные codecs, DATA→XML data-loss policy, Delta priority/SimData runtime проверки, per-type ID/override/collision rules и проверка PACKAGE через S4S/игру. Текущие project-level input/decompression limits не являются sandbox или DBPF стандартом. Эти вопросы блокируют только соответствующий format/export functionality; format-independent core и GUI этапы могут развиваться на macOS, но не должны выдавать неподтвержденный экспорт или реализовывать ID generator.
+
+Текущий следующий продуктовый шаг — добавить только подтвержденные проектные сущности и соответствующие тесты; игровые models/editors не добавлять до определения их данных. Документы и фактический состав bootstrap синхронизированы в [журнале работ](../worklog/2026-12-20-desktop-mvp.md).
