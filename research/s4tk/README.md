@@ -5,25 +5,32 @@ This standalone, research-only CLI validates one PACKAGE at a time with the pinn
 or store game/mod payloads in the repository. Output packages are created only
 in a new directory supplied with `--output-dir`.
 
-It is **not** an OS sandbox and does not currently enforce input-size,
-decompressed-size, resource-count, CPU-time, or memory limits. Do not use it
-with untrusted PACKAGE files. Security observations and proposed future limits
-are recorded in `docs/TECHNICAL_RESEARCH.md`.
+It is **not** an OS sandbox and does not impose an OS-level RSS limit. The
+runner does enforce bounded input/index/resource/decompression limits, validates
+the DBPF header and every index entry before S4TK parsing, and runs parsing in
+a time-limited child process. Do not treat this research tool as a general
+untrusted-file service. Current limitations and test evidence are recorded in
+`../../docs/TECHNICAL_RESEARCH.md`.
 
 ## Requirements
 
-- Node.js 18.16.0 or newer and npm.
+- Node.js 20.0.0 or newer and npm.
 - Run from the repository root; install the research-only dependencies with:
 
   ```sh
   npm ci --prefix research/s4tk
+  npm test --prefix research/s4tk
   ```
 
-- For large FullBuild/DeltaBuild packages, use a 4 GiB Node heap and enable
-  explicit garbage collection:
+- The pinned dependency overrides use `fast-xml-parser@5.12.1` and
+  `file-type@21.3.2`. A small `patch-package` patch adapts the transitive
+  `@jimp/core@0.22.12` image detector to `file-type`'s ESM API. The lockfile
+  installs this patch automatically.
+
+- For large FullBuild/DeltaBuild packages:
 
   ```sh
-  node --expose-gc --max-old-space-size=4096 research/s4tk/validate-package.cjs \
+  node research/s4tk/validate-package.cjs \
     --source game \
     --source-root "/Applications/EA Games/The Sims 4.app/Contents/Data/Simulation" \
     --input "/Applications/EA Games/The Sims 4.app/Contents/Data/Simulation/SimulationFullBuild0.package" \
@@ -53,18 +60,26 @@ identical and whether the first output is byte-identical to the input; a
 mismatch is diagnostic, not itself a failure if resource and semantic checks
 pass.
 
-The memory report includes checkpoint RSS/heap snapshots and Node's
-maximum RSS in KiB. These are measurements of the whole process, not a
-per-resource memory profile. Full DeltaBuild parsing and two writes passed
-with a 4 GiB V8 heap; eagerly materializing every extracted XML tuning from its
-47k-entry Combined Tuning DOM exceeded that heap, so the runner counts DOM
-records without creating a second array of tuning models.
+The runner limits the input to 512 MiB, index to 150,000 entries, stored and
+decompressed resources to 128 MiB each, aggregate declared decompression to
+1 GiB, and compression ratio to 1024:1. The worker has a 15-minute timeout and
+4 GiB V8 old-space cap. These are defensive project limits, not DBPF format
+standards; the V8 heap cap is not an OS RSS cap. The source is opened and read
+once into a snapshot, then passed to the worker over stdin. Output parents are
+canonicalized before checking that output stays outside the source root.
+
+The memory report includes worker checkpoint RSS/heap snapshots and maximum
+RSS in KiB; the parent process holding the input snapshot is not included in
+those worker measurements. FullBuild and DeltaBuild round-trips passed with
+these limits on macOS ARM64. Eagerly materializing every extracted XML tuning
+from the 47k-entry Combined Tuning DOM previously exceeded a 4 GiB heap, so
+the runner counts DOM records without creating a second array of tuning models.
 
 PowerShell syntax for a Windows run (replace the paths with the local game
 installation and a new output directory outside it):
 
 ```powershell
-node --expose-gc --max-old-space-size=4096 research/s4tk/validate-package.cjs `
+node research/s4tk/validate-package.cjs `
   --source game `
   --source-root "C:\path\to\The Sims 4\Contents\Data\Simulation" `
   --input "C:\path\to\The Sims 4\Contents\Data\Simulation\SimulationFullBuild0.package" `
@@ -79,15 +94,11 @@ were previously run on macOS, but this does not certify Windows behavior.
 Windows instructions and current validation limits are recorded in
 `docs/TECHNICAL_RESEARCH.md`.
 
-The package engine requirement is Node.js `>=18.16.0`. The runner's current
-runtime guard checks only the major version, so Node 18.0–18.15 may pass that
-guard despite being below the documented minimum. This mismatch is not a
-Windows-compatibility result and should be corrected and tested before the
-runner is used as an integration component.
-
-The locked dependency tree is research-only, not production-ready: `npm audit`
-reported seven advisories (one low, six moderate). Two transitive package
-manifests omit the `license` field, although their accompanying LICENSE files
-were checked and contain MIT terms. Do not feed untrusted PACKAGE files to
-this runner or bundle these dependencies until security and distribution
-notice reviews are complete.
+The runner requires Node.js `>=20.0.0`, matching `file-type@21.3.2`. The
+locked dependency tree currently reports zero npm audit vulnerabilities.
+Two transitive package manifests omit the `license` field, although their
+accompanying LICENSE files were checked and contain MIT terms; distribution
+notice review remains necessary. Windows behavior is unverified, and the runner
+still lacks OS-level isolation/RSS enforcement. Do not bundle it as a production
+package service based solely on these macOS checks. See
+`../../docs/TECHNICAL_RESEARCH.md` for the detailed risk register.

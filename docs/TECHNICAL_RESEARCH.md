@@ -7,7 +7,7 @@
 
 Локальная The Sims 4 `1.130.87.1220` и Mods проверялись только для чтения; игровые и сторонние payload в репозиторий не копировались. Подтверждены STBL v5, Combined Tuning в XML и DATA, примеры Trait/Buff/SimData и round-trip через S4TK 0.6.14 на FullBuild, DeltaBuild и двух отдельных пользовательских PACKAGE. Неизвестные payload и TGI сохранились; на Delta DATA `0x0101` преобразуется в XML, и нормализованное DOM-содержимое стабильно при повторном чтении. Это не доказывает lossless сохранение исходных бинарных таблиц или каждого неизвестного поля.
 
-S4TK остается исследовательским кандидатом, не production-зависимостью: Windows не тестировалась; DeltaBuild требует существенной памяти; npm audit сообщил 7 затронутых package entries (1 low, 6 moderate) из трех уникальных advisories. У двух транзитивных package manifests нет поля `license`, хотя их приложенные LICENSE-файлы проверены и содержат MIT. Исследовательский runner не изолирован sandbox-ом и не ограничивает размер/распаковку входа. Эксперименты с пятью user-mod PACKAGE и исходниками показывают разные FNV32/FNV64/high-bit схемы и противоречивые рекомендации. Алгоритм ID, runtime-приоритет DeltaBuild, необходимость SimData, интеграция Node/Python и корректность PACKAGE в игре остаются открытыми. План переведен на macOS-first: Windows обязательна для финального gate, но тестируется на near-final сборке после проверки на Mac. GUI, модели приложения, редакторы и генераторы в этом исследовательском этапе не создавались.
+После отдельного security hardening этапа locked S4TK tree проходит `npm audit` без findings. Runner проверяет DBPF header/index и resource budgets до S4TK, читает источник в один snapshot и ограничивает работу отдельного Node worker timeout-ом и V8 heap cap. Это не OS sandbox и не hard RSS limit. FullBuild/DeltaBuild повторно прошли runner на macOS ARM64; Windows не тестировалась. S4TK остается исследовательским кандидатом: неизвестны алгоритм ID, runtime-приоритет DeltaBuild, необходимость SimData, интеграция Node/Python и корректность PACKAGE в игре. Два транзитивных package manifests не имеют поля `license`, хотя их приложенные LICENSE-файлы проверены и содержат MIT. План macOS-first: Windows обязательна для финального gate, но тестируется на near-final сборке после проверки на Mac. GUI, модели приложения, редакторы и генераторы в этом исследовательском этапе не создавались.
 
 ## Проведенная проверка
 
@@ -73,39 +73,48 @@ README заявляет лицензию **CC BY 4.0**. Это позволяе�
 
 По checkpoint-измерениям FullBuild занимал до ~1.14 GiB RSS; DeltaBuild достигал ~1.52 GiB RSS при parse/write checkpoints и ~2.59 GiB V8 heap used при повторном чтении. Eager `toTuning()` для всех 47 198 записей Delta завершился OOM при heap 4 GiB; runner считает узлы прямо в DOM, не создавая массив из всех tuning-моделей. Это существенное ограничение для полного извлечения/редактирования Combined Tuning.
 
-**Решение по DBPF:** S4TK 0.6.14 — ведущий кандидат для отдельного исследовательского CLI/adapter-а, не production dependency и не sandbox. Lockfile фиксирует 46 packages. macOS dependency scan не нашел native binaries, OS/CPU restrictions или install scripts; `npm audit` сообщил 7 затронутых package entries (1 low, 6 moderate, без high/critical), подробно разобранных ниже. У `exif-parser@0.1.12` и `silent-dxt-js@0.0.3` отсутствует поле `license` в package manifest, но оба приложенных LICENSE-файла проверены и содержат MIT. Перед распространением нужен license notice review. Node bridge, исправление/принятие security risks, exhaustive known-resource semantics, Windows и проверка в S4S/игре остаются блокерами DBPF integration/export, но не базового macOS project core.
+**Решение по DBPF:** S4TK 0.6.14 — ведущий кандидат для отдельного исследовательского CLI/adapter-а, не production dependency и не sandbox. Current lockfile содержит 104 packages; clean `npm ci` проходит, `npm audit` сообщает 0 vulnerabilities. Runner hardening устранил известные input/path/TOCTOU gaps, но OS-level RSS isolation, adversarial fuzzing и исчерпывающие known-resource tests не выполнены. У `exif-parser@0.1.12` и `silent-dxt-js@0.0.3` отсутствует поле `license` в package manifest, хотя приложенные LICENSE-файлы проверены и содержат MIT; перед распространением нужен license notice review. Node bridge, known-resource semantics, Windows и проверка в S4S/игре остаются блокерами DBPF integration/export, но не базового macOS project core.
 
 #### Детализация npm audit и совместимости обновлений
 
-Предыдущий `npm audit` по закрепленному lockfile сообщил 7 затронутых package entries: 1 low и 6 moderate, без high/critical. Это семь package-level записей, затронутых каскадной зависимостью, а не семь независимых первопричин: advisory pages дают три уникальных GHSA. В текущей командной среде `node`/`npm` отсутствуют, поэтому audit не был повторно запущен; версии сверены с lockfile, а диапазоны исправлений — с опубликованными advisory pages.
+Исходный lockfile содержал семь affected package entries (1 low, 6 moderate) по трем первичным GHSA. Зависимости затем обновлены и проверены на Node.js 22.14.0/macOS ARM64. Текущий `npm audit --prefix research/s4tk` сообщает **0 vulnerabilities**.
 
-| Package entry | Версия | Severity и проблема | Исправление upstream | Влияние на runner и безопасное обновление |
-|---|---:|---|---|---|
-| `fast-xml-parser` | 4.5.7 | Low `GHSA-474x-hrwr-fgx4`: квадратичный CPU при `stopNodes` с незакрытыми тегами; требует включенной non-default опции. Moderate `GHSA-7cfw-w2rf-f3jc`: квадратичный сканер атрибутов в `XMLValidator.validate()`/`XMLParser.parse(xml, true)`. | Low исправлен в 5.12.0; Moderate — в 5.12.1. | S4TK `xml-dom@0.2.6` вызывает `parser.parse(xml)` без validation flag и не задает `stopNodes`; эти две конкретные уязвимые ветви не достигнуты проверенным путем парсинга. Переход с 4.x на 5.12.1 major и не разрешен текущим диапазоном `^4.2.5`; override не считать безопасным без upstream совместимости и полного round-trip. |
-| `@s4tk/xml-dom` | 0.2.6 | Moderate — транзитивная запись по цепочке `fast-xml-parser`; отдельного собственного дефекта в advisory нет. | Требуется обновление зависимости на исправленную ветку fast-xml-parser 5.12.1+ и выпуск совместимой версии `xml-dom`. | Используется Combined Tuning XML parser; проверенный путь не вызывает уязвимую validation/stop-node функциональность. Без новой upstream версии или собственного тестированного патча обновление не безопасно. |
-| `@s4tk/models` | 0.6.14 | Moderate — транзитивная запись по цепочке `@s4tk/xml-dom`/`fast-xml-parser`; пакет сам не является первопричиной advisory. | Требуется совместимое обновление нижележащих S4TK packages. | Используется самим runner; риск зависит от обработки XML выше. Нет протестированного безопасного bump, а изменение версий может затронуть Combined Tuning serialization. |
-| `file-type` | 16.5.4 | Moderate `GHSA-5v7r-6r5c-r473`: бесконечный цикл ASF parser-а при malformed zero-size sub-header. | Исправлено в 21.3.1. | Присутствует в image/Jimp dependency chain. Runner не вызывает `file-type` явно; достижимость через внутренний image parsing не воспроизведена и не исключена для других PACKAGE. Переход 16.x→21.x major, требуется совместимый выпуск Jimp/S4TK и отдельные image tests. |
-| `@jimp/core` | 0.22.12 | Moderate — транзитивный `file-type@16.5.4`; `@jimp/core` зависит от `file-type ^16.5.4`. | Нужен upstream выпуск, совместимый с `file-type@21.3.1`, либо отдельный подтвержденный патч. | Runner не вызывает Jimp API явно; уязвимая ASF detection ветвь не была воспроизведена. Не заменять dependency override-ом без image codec tests. |
-| `@jimp/custom` | 0.22.12 | Moderate — наследует `file-type` через `@jimp/core`. | То же, что для `@jimp/core`. | Не вызывается runner-ом напрямую; остается частью dependency tree. Обновление Jimp major line требует проверки S4TK API и всех используемых изображений. |
-| `@s4tk/images` | 0.2.4 | Moderate — image dependency chain приводит к `@jimp/core`/`file-type`. | Требуется совместимый выпуск `@s4tk/images`/Jimp на исправленных версиях. | Есть среди зависимостей `@s4tk/models`; запуск на выбранных PACKAGE не доказал, что любая image detection path недостижима. Не обновлять без image-resource regression tests. |
+| Исходная package entry | До исправления | Severity / проблема | Исправление и проверка |
+|---|---|---|---|
+| `fast-xml-parser` | 4.5.7 | Low `GHSA-474x-hrwr-fgx4`: квадратичный CPU при `stopNodes` с незакрытыми тегами, если включена эта опция. Moderate `GHSA-7cfw-w2rf-f3jc`: квадратичный поиск при XML validation. | Override на 5.12.1 (Low fix 5.12.0, Moderate fix 5.12.1). Полный S4TK round-trip FullBuild/DeltaBuild подтвердил чтение Combined Tuning на проверенных fixtures. |
+| `@s4tk/xml-dom` | 0.2.6 | Транзитивная Moderate запись по fast-xml-parser, отдельного GHSA у xml-dom нет. | Версия не менялась; parser 5.12.1 установлен override-ом. Проверены FullBuild XML и преобразованный Delta DATA→XML round-trip. Исходный parser call path не включает `stopNodes` и не запрашивает validation. |
+| `@s4tk/models` | 0.6.14 | Транзитивная Moderate запись по цепочке `@s4tk/xml-dom` → fast-xml-parser. | Версия намеренно закреплена. FullBuild/DeltaBuild дважды прочитаны и записаны с прежним TGI, raw payload и normalized Combined Tuning semantics. |
+| `file-type` | 16.5.4 | Moderate `GHSA-5v7r-6r5c-r473`: бесконечный цикл ASF detection на malformed zero-size sub-header. После перехода обнаружен также `GHSA-j47w-4g3g-c36v`: ZIP decompression-bomb DoS в ветке `file-type` 20.0.0–21.3.1. | Override на 21.3.2; исправляет оба диапазона. Мalformed ASF repro завершился в отдельном subprocess за timeout. |
+| `@jimp/core` | 0.22.12 | Transitive dependency на старый `file-type`; CommonJS-вызов ожидает `fromBuffer`. | Версия остается 0.22.12; `patch-package` patch меняет локальный image detector на dynamic import `fileTypeFromBuffer`. Clean `npm ci` применил patch; PNG detection smoke test прошел. |
+| `@jimp/custom` | 0.22.12 | Cascade entry от `@jimp/core`/`file-type`, не отдельная первопричина. | Транзитивная цепочка очищена через исправленный `file-type` и патч `@jimp/core`; итоговый `npm audit` — 0. |
+| `@s4tk/images` | 0.2.4 | Cascade entry image dependency chain, не отдельная первопричина. | Версия не менялась; прицельные проверки ASF rejection и Jimp-to-file-type API прошли. Все image codecs исчерпывающе не тестировались. |
 
-Не обновлять транзитивные пакеты одной лишь npm override записью. Безопасный вариант появится только после compatible upstream releases или локального минимального patch, проверки API, `npm ci`, тестов known/unknown resources, DATA→XML, image resources, memory и повторной сериализации. В текущем этапе зависимости не изменялись.
+Обновление fast-xml-parser было major override относительно заявленного диапазона `@s4tk/xml-dom`, поэтому оно не принималось по одной лишь совместимости semver: его проверили на XML/DATA fixtures через полный игровой round-trip. file-type 21.3.2 требует Node `>=20`; runner floor поднят до Node 20.0.0. Изменение `@jimp/core` ограничено одним patch-file и проверено на clean install и PNG signature detection. Это подтверждает совместимость только в текущем закрепленном research graph и на macOS/Node 22.14.0, не доказывает все возможные Jimp codecs или Windows.
 
 #### Безопасность исследовательского runner-а
 
-Runner — отдельный CLI, но **не sandbox и не изоляция от ОС**. Он обрабатывает один выбранный `.package`, не запускает TS4SCRIPT, но не ограничивает размер файла, число ресурсов, суммарный размер распакованных ресурсов, compression ratio, CPU time или RSS. На проверенном DeltaBuild (132 250 ресурсов; 70 MB input) RSS достигал порядка 1.5 GB, повторный parse использовал около 2.5 GB V8 heap, а eager extraction всех tuning записей ранее завершилась OOM при heap 4 GB. Это экспериментально подтверждает риск чрезмерной памяти на легитимном пакете; поведение для специально сформированного compression bomb не тестировалось.
+Runner остается research-only, **не является OS sandbox и не имеет hard RSS limit**. Перед S4TK parsing теперь выполняется preflight DBPF 2.1: минимальная длина header 96 bytes, signature/version, максимальное число index entries, границы всего index и каждого resource payload, отсутствие overlaps с header/index, поддерживаемый compression type, согласованность declared sizes и bounded ZLIB decompression. Internal compression объявленный размер проверяется до parser-а; поврежденный внутренний stream дополнительно ограничен worker timeout-ом.
 
-Собственный `readCombinedPayloadKinds()` проверяет DBPF signature/version, границы некоторых header/index reads и bounds выбранных Combined payloads. Он не является полным валидатором индекса: не проверяет все overlaps, все resource ranges, согласованность каждого declared decompressed size и общий allocation budget. Дальше пакет передается S4TK с `recoveryMode: true`; это режим восстановления, а не гарантия безопасной обработки malformed input. Неправильный input может быть отвергнут, вызвать исключение или потребовать чрезмерных ресурсов; memory safety/DoS testing для произвольных файлов не выполнялось.
+| Ограничение runner-а | Лимит | Основание/проверка |
+|---|---:|---|
+| Input PACKAGE | 512 MiB | FullBuild 23.6 MiB, DeltaBuild 67.4 MiB; проверяется до чтения всего файла. |
+| DBPF index entries | 150,000 | Выше проверенного Delta index (135,699 записей, включая deleted records). |
+| Stored/decompressed resource | 128 MiB | Выше крупнейшего измеренного game resource (~32.5 MiB). |
+| Aggregate declared decompression | 1 GiB | Выше проверенных FullBuild/DeltaBuild aggregates (~120/155 MiB). |
+| Compression ratio | 1024:1 | Выше измеренного Delta max (~261:1). |
+| Worker wall time | 15 минут | Parent прекращает дочерний Node process по timeout. |
+| V8 old-space | 4 GiB | Ограничивает V8 heap worker-а, но не external buffers, native allocations, parent process или суммарный OS RSS. |
 
-Дополнительные наблюдения:
+До parser-а input открывается один раз, проверяется как regular file, читается в snapshot и передается worker-у через stdin. Выходной parent directory canonicalize-ится через `realpath`; после создания каталога проверка повторяется. Unit tests подтверждают отказ для symlink output escape, oversized input, truncated/bad DBPF header, out-of-bounds index/resource, declared-size mismatch, excessive compression ratio, unsupported compression и invalid Node version.
 
-- Никакие `.ts4script` не выполняются. Runner отказывает по расширению; переименование файла только обходит этот UX guard, но `.package` parser не является script runtime и не запускает его содержимое.
-- Input canonicalize-ится через `realpathSync`, но файл читается по пути несколько раз: локальная подмена между reads создает TOCTOU риск.
-- Output boundary проверяется лексически через `path.relative`; symlink в одном из родительских компонентов output path может перенаправить запись. Для новых output файлов установлен `wx`, но это не заменяет canonical path validation.
-- `engines.node` требует `>=18.16.0`, тогда как runtime guard проверяет только Node major `<18`; Node `18.0–18.15` может ошибочно пройти guard.
-- Ошибки header/index в части проверок явные, но полного набора malformed DBPF fixtures и resource-count/size fuzz tests нет. Никакого RCE, исполнения пользовательского кода или записи в оригинальный PACKAGE в проверенных сценариях не обнаружено.
+`npm test --prefix research/s4tk` — 20 тестов проходят, включая malformed ASF subprocess test и Jimp/file-type ESM compatibility test. `npm ci --prefix research/s4tk` применил сохраненный patch; `npm audit --prefix research/s4tk` сообщил 0 vulnerabilities. Повторный FullBuild/DeltaBuild round-trip прошел с preflight и worker limits; worker RSS в финальных прогонах колебался около 1.0–1.2 GiB FullBuild и 1.85–1.91 GiB DeltaBuild. Parent держит snapshot до завершения worker-а, поэтому общий RSS процесса выше worker-only метрик. OS memory pressure, экстремальные native allocations и произвольный fuzz corpus не тестировались.
 
-До интеграции с недоверенными файлами рекомендуется: отдельный worker/process с OS memory limit и hard timeout; initial package cap 512 MiB; per-resource decompressed cap 128 MiB; aggregate decompressed cap 1–2 GiB; лимит количества ресурсов (например, 250 000, выше проверенных 132 250 с запасом); проверка arithmetic overflow, DBPF index/resource bounds, overlaps, declared sizes и compression ratio до allocation; один open file descriptor/immutable input snapshot; canonicalize output parent после создания и запрет symlink escape. Эти цифры — предлагаемые стартовые ограничения, не подтвержденный форматный стандарт; их нужно проверить на более широком наборе легитимных game/mod PACKAGE. Не выполнять parser в API/UI process и не полагаться на `--max-old-space-size` как на hard RSS cap.
+Дополнительные ограничения:
+
+- Никакие `.ts4script` не выполняются. CLI принимает только `.package`; DBPF parser не является script runtime и не загружает TS4SCRIPT код.
+- Лимиты являются project policy, не DBPF стандартом; нестандартный, но легитимный пользовательский PACKAGE выше порогов будет отклонен.
+- Worker V8 heap cap не заменяет OS resource limits/job object, а ограничения parser-а не являются proof against every malformed input.
+- Windows, все Jimp codecs, полная fuzzing-матрица, S4S и in-game output validation по-прежнему не проверены. Runner не подключать к API/UI процессу и не считать production sandbox.
 
 ### Пользовательские Mods: отдельный источник
 
@@ -228,33 +237,35 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 - Локальный build `1.130.87.1220`, выбранная Trait/Buff/SimData/STBL структура и Combined Tuning одного TGI в FullBuild XML и Delta DATA; исходники игры и Mods не менялись.
 - Python STBL suite: 11 unit tests проходят, включая требуемые поврежденные заголовки; сериализация не менялась.
 - S4TK 0.6.14 round-trip на FullBuild, DeltaBuild и двух user-mod PACKAGE: сохранение TGI и raw unknown compressed payload на проверенных пакетах, стабильная повторная сериализация, выбранные known-type probes.
+- Hardened runner `npm test` — 20/20; clean `npm ci` применил локальный Jimp compatibility patch, `npm audit` — 0 vulnerabilities. Preflight limits и malformed ASF termination проверены на macOS/Node 22.14.0.
+- После hardening FullBuild и DeltaBuild заново прошли worker round-trip: RSS разных запусков составил около 1.0–1.2 GiB и 1.85–1.91 GiB соответственно; результаты сохраняют TGI, unknown raw payload и повторную сериализацию. Эти RSS значения не включают parent process holding the source snapshot.
 - Combined DATA v`0x0101` парсится, при записи нормализуется в XML, повторно читается и дает прежний normalized DOM hash/группы/счетчики на выбранном локальном ресурсе. Это не доказывает lossless сохранение исходного binary layout, непредставленных полей или комментариев.
 - Пять отдельных пользовательских mod PACKAGE дали описанные выше совпадения candidate hashes; пользовательские PACKAGE не смешивались с original game inputs.
-- Locked S4TK dependency tree установился на macOS ARM64/Node 22.14.0; в установленном дереве не обнаружены native binaries, OS/CPU restrictions или install scripts.
-- Исходники `@s4tk/xml-dom@0.2.6` показывают вызов `XMLParser.parse(xml)` без validation flag/`stopNodes`, поэтому две fast-xml-parser advisory paths не достигнуты в просмотренном XML parsing call path. `file-type` advisory не воспроизводилась через конкретный runner путь.
+- Locked S4TK dependency tree установился на macOS ARM64/Node 22.14.0; в установленном дереве не обнаружены native binaries или OS/CPU restrictions. Требует postinstall только воспроизводимый `patch-package` patch.
+- Три первоначальных upstream GHSA и дополнительная ZIP-bomb advisory, обнаруженная после обновления `file-type`, закрыты в текущем lockfile; подробности версий и проверки приведены выше.
 
 ### Подтверждено только документацией/исходниками
 
 - FNV-1 variants, ASCII lowercase, optional high-bit OR, InstanceKeyOverride и generated naming описаны в просмотренных Mod Constructor sources; рекомендации по FNV32/FNV64 и high bit расходятся между S4CL tutorials.
 - Node публикует Windows installer; текущие JS dependency manifests не задают OS/CPU restriction. Это обосновывает возможность отдельного теста, но не совместимость S4TK на Windows.
 - Mod Constructor назначает SimData handler для Trait/Buff при экспорте; S4CL tutorial также включает SimData в clone workflow. Это рекомендация инструментов, не runtime-доказательство необходимости.
-- Три upstream GHSA страницы описывают два fast-xml-parser CPU DoS случая и один file-type ASF infinite-loop DoS, с исправлениями соответственно в fast-xml-parser 5.12.0/5.12.1 и file-type 21.3.1. Совместимость этих major upgrades с текущим S4TK graph не доказана.
-- Рекомендованные верхние границы PACKAGE/resource/decompressed data и worker limits в разделе безопасности — предложения для будущей интеграции, не проверенные спецификацией DBPF значения.
+- Upstream advisories описывают fast-xml-parser CPU DoS, file-type ASF infinite-loop и file-type ZIP decompression-bomb DoS; npm audit подтверждает отсутствие уязвимых package versions в текущем lockfile. Совместимость проверена на используемых игровых package paths, но не для каждого возможного XML/image input.
+- Текущие PACKAGE/resource/decompression/time/heap limits прошли проверенные FullBuild/DeltaBuild fixtures, но являются проектными порогами, не нормативными значениями DBPF.
 
 ### Гипотезы и ограничения
 
 - DeltaBuild как override над FullBuild согласуется с локальными данными, но runtime precedence не проверена.
 - FNV/hash/high-bit patterns из сторонних mods являются наблюдаемыми кандидатами, а не общей спецификацией; salt, universal override и collision resolution не установлены.
 - SimData рекомендуется включать для экспортируемых Trait/Buff, но возможность/невозможность загрузки без него в игре не проверялась.
-- Windows S4TK/npm/test execution, все известные resource codecs, S4S/game validation и production suitability не подтверждены. S4TK dependency tree имеет 7 затронутых audit entries и два package manifest без license metadata.
+- Windows S4TK/npm/test execution, все известные resource codecs, S4S/game validation и production suitability не подтверждены. Два package manifests не содержат license metadata; приложенные LICENSE-файлы проверены как MIT, но distribution notice review остается открытым.
 - Eagerly materializing все Delta tuning через `toTuning()` превысило 4 GiB heap; memory-efficient application behavior не решено.
-- Невалидированный, намеренно malformed DBPF может вызвать чрезмерное потребление памяти/CPU или parser errors; adversarial fuzzing и hard resource limits не проводились.
+- Остаточные malformed DBPF inputs могут вызвать parser errors или нагрузку в пределах установленных limits; adversarial fuzzing, OS-level RSS isolation и проверка внешней памяти/native allocations не проводились.
 
 ### Риски, блокирующие DBPF integration/export
 
-- Не установлен безопасный контракт для недоверенных PACKAGE: нет hard limits по input/decompressed size, resource count, compression ratio, CPU/RSS; header/index validation неполная.
-- Не решены совместимые обновления npm dependencies и итоговый license notice review; текущие исправленные upstream версии требуют major-line compatibility tests.
-- S4TK использует значительную память на DeltaBuild; Node/Python process boundary и гарантии worker isolation еще не выбраны.
+- Для DBPF integration не хватает OS-level RSS/process isolation и fuzzing; текущие in-process/preflight budgets и worker timeout уменьшают, но не исключают DoS risk.
+- npm advisory remediations совместимы с проверенными fixtures, но итоговый license notice review и policy для postinstall patch еще нужны перед распространением.
+- Node/Python process boundary приложения и гарантии worker isolation еще не выбраны; S4TK использует значительную память на DeltaBuild даже после memory-efficient runner changes.
 - Проверены только ограниченные known-resource probes; не все известные codecs/unknown structures подтверждены.
 - DATA `0x0101` нормализуется в XML с устойчивым DOM на выбранном ресурсе, но непредставленные бинарные данные/комментарии не гарантированы.
 - Windows, Sims 4 Studio и in-game validation отсутствуют; нельзя заявлять готовый portable writer или совместимый output.
@@ -272,7 +283,7 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 - Какие Trait/Buff доступны без DLC и подтверждается ли отсутствие DLC-зависимостей у выбранной пары в runtime?
 - Подтвердить в игре load order FullBuild/DeltaBuild, runtime необходимость SimData и преобразованный DATA Combined Tuning.
 - Установить per-type instance ID rules, hashing/seed/high-bit conventions, override behavior и collision diagnostics на проверенных fixtures; генератор пока запрещен.
-- Перед DBPF integration: пересмотреть npm findings, проверить совместимые dependency updates, установить input limits/worker isolation, расширить known-codec tests и проверить Node/Python integration.
+- Перед DBPF integration: подтвердить OS-level process/RSS limits, fuzz malformed DBPF, расширить known-codec tests, пройти license notice review и проверить Node/Python integration.
 - Windows `npm ci`, runner, сборка и smoke tests обязательны для near-final/final release gate после macOS validation; отсутствие Windows в исследовательской среде не блокирует начало общего project core.
 - Проверить STBL locale/language conventions на большем наборе реальных локалей; текущий parser/writer ограничен проверенным STBL v5 payload.
 - Подтверждает ли текущий официальный Sims 4 Studio workflow возможность независимой проверки всех нужных ресурсов? Публичный API не найден.

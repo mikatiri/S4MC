@@ -131,7 +131,7 @@ XML-resource хранит исходный текст, его происхожд
 - `TuningSerializer`: typed resource ↔ XML text только для проверенных типов.
 - `StblSerializer`: localization model ↔ STBL bytes после проверки формата.
 - `SimDataReader`: typed SimData schema/resource inspection; SimData writer включать в export для связанного Trait/Buff, пока runtime-тест не подтвердит, что он не требуется.
-- `PackageWriter`: add resources, write package, reopen/read back. S4TK 0.6.14 прошел воспроизводимый read/write/read на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS, сохранил TGI/проверенные unknown payload и стабильно сериализовал повторные outputs. Это не подтверждает все known resources; DATA Combined Tuning нормализуется в XML и проверен только по повторному hash нормализованного DOM, а не как lossless binary conversion. Windows не тестировалась; высокое потребление памяти, семь затронутых npm audit entries, два dependency manifest без license metadata, отсутствие строгих untrusted-input limits и отсутствие in-game validation блокируют DBPF integration. Эти вопросы не блокируют общий форматонезависимый core.
+- `PackageWriter`: add resources, write package, reopen/read back. S4TK 0.6.14 прошел воспроизводимый read/write/read на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS, сохранил TGI/проверенные unknown payload и стабильно сериализовал повторные outputs. Hardened research runner имеет preflight/resource budgets, single input snapshot, canonical output path и worker timeout; clean install проверен, `npm audit` — 0 vulnerabilities. Это не подтверждает все known resources; DATA Combined Tuning нормализуется в XML и проверен только по повторному hash нормализованного DOM, а не как lossless binary conversion. Windows не тестировалась, OS-level RSS isolation и license notice review остаются нерешенными, in-game validation отсутствует; поэтому DBPF integration остается заблокированной. Эти вопросы не блокируют общий форматонезависимый core.
 
 Ошибки не маскируются. Сервис возвращает diagnostics либо поднимает типизированную ошибку, а UI показывает ее пользователю. «Успешная» заглушка или пустой PACKAGE недопустимы.
 
@@ -170,7 +170,7 @@ XML-resource хранит исходный текст, его происхожд
 - Каждая зависимость требует закрепленной версии, официального license text и решения о bundled/dynamic distribution.
 - Не импортировать чужие схемы, примеры tuning, изображения или DLL, если лицензия не дает четкого права.
 - Библиотека ресурсов и исходный код приложения — отдельные сущности с версиями и разными правилами распространения.
-- PACKAGE — недоверенный ввод: будущий parser/export worker должен иметь OS-level memory cap и hard timeout, лимиты входного/распакованного размера и числа ресурсов, строгую проверку DBPF index/resource bounds, canonical output path validation и отказ от symlink escape. Исследовательский runner пока не реализует эти гарантии и не является sandbox-ом.
+- PACKAGE — недоверенный ввод: production parser/export worker должен иметь OS-level memory/process limits и hard timeout, лимиты входного/распакованного размера и числа ресурсов, строгую проверку DBPF index/resource bounds, canonical output path validation и отказ от symlink escape. Исследовательский runner реализует проектные preflight/resource limits, timeout и canonical path checks, но не OS-level RSS isolation и не является sandbox-ом; его пороги не считаются универсальным стандартом.
 
 ## 9. Критерий готовности архитектуры к MVP
 
