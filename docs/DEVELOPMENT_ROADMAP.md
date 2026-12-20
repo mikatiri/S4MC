@@ -52,7 +52,7 @@
 1. **Готово:** typed Trait с внутренним UUID, authoring name/internal name/description, locale-code localization, project-relative user icon asset либо отдельным Icon Catalog reference, optional TGI и пустой `TraitTuning`.
 2. **Готово:** Add Element → Trait, отдельный Trait Editor, редактирование/удаление с подтверждением, сохранение/повторное открытие и dirty-state.
    - Save Trait коммитит draft в модель проекта; Save Project/Save As сохраняет весь проект JSON. Черновики переживают переключение элементов; некорректный ввод блокирует Save и учитывается при закрытии.
-   - Для user image выполняются технические проверки и копирование в `assets/icons/`; технические пределы не объявляются ограничениями игры. Старые абсолютные пути остаются для совместимости и отображаются как legacy references.
+   - Для user image выполняются технические проверки и копирование в `assets/icons/`; технические пределы не объявляются ограничениями игры. Старые абсолютные пути остаются для совместимости и отображаются как legacy references; при отсутствии файла UI показывает предупреждение.
    - Locale dropdown предлагает только локально подтвержденные примеры `en_US` и `ru_RU`; список явно неполный, старые неизвестные коды сохраняются.
    - Icon Catalog selection хранит отдельные TGI/provenance metadata, не копирует изображения и не назначает Trait Game Resource Key.
    - Ни один игровой Resource Key не генерируется; tuning UI сообщает об отсутствии независимо подтвержденных полей. `buff_type` пример не используется как Trait setting. Save Project не является PACKAGE export.
@@ -61,7 +61,7 @@
 5. Реализовать XML editor с исходным текстом, предупреждениями об unknown content и запретом тихой перезаписи.
 6. Реализовать STBL editor для verified localization format.
 
-**Trait sub-gate расширен:** проверяются раздельные save boundaries, dirty/invalid drafts, Save/Discard/Cancel, relative image assets, Save As, catalog metadata, непроверенные locale values, project summary, selectable/copyable errors и компактный scrollable UI. Полный suite: **79 passed, 1 skipped** (внешний HTML fixture отсутствовал); Ruff проходит для всех измененных Python-файлов, общий lint имеет только прежний I001 в неизменённом STBL-модуле. Автоматический offscreen запуск главного окна проверен на macOS ARM64; ручной desktop acceptance не выполнялся. Подробности и ограничения — в [журнале UX/assets](../worklog/2026-12-20-trait-ux-assets.md). Buff/XML/STBL editors не реализованы. Windows verification выполняется на near-final версии.
+**Trait sub-gate расширен:** проверяются раздельные save boundaries, dirty/invalid drafts, Save/Discard/Cancel, relative image assets, Save As, catalog metadata, непроверенные locale values, project summary, selectable/copyable errors и компактный scrollable UI. Полный suite: **82 passed, 1 skipped** (внешний HTML fixture отсутствовал); Ruff проходит для всех измененных UI-файлов, общий lint имеет только прежний I001 в неизменённом STBL-модуле. Offscreen-проверка главного окна и native Cocoa mapping/dispatch Cmd+A/C/V проверены на macOS ARM64; ручной desktop acceptance не выполнялся. Подробности — в [журнале UX/assets](../worklog/2026-12-20-trait-ux-assets.md) и [follow-up журнале](../worklog/2026-12-20-trait-ux-follow-up.md). Buff/XML/STBL editors не реализованы. Windows verification выполняется на near-final версии.
 
 ## Этап — импорт каталога иконок (завершен)
 

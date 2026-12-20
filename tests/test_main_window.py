@@ -5,13 +5,16 @@ from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QImage, QKeySequence
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
     QInputDialog,
+    QLabel,
     QMessageBox,
 )
 
@@ -172,6 +175,33 @@ def test_close_prompts_to_save_discard_or_cancel(
             Mock(return_value=QMessageBox.StandardButton.Discard),
         )
         window.close()
+
+
+def test_close_save_for_unlocated_project_completes_after_save_as_selection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = ProjectRepository()
+    service = ProjectService(repository)
+    window = MainWindow(service, Project(name="Unlocated project"))
+    path = tmp_path / "chosen-location" / "project.json"
+    monkeypatch.setattr(
+        service,
+        "prepare_default_projects_directory",
+        lambda: tmp_path,
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        Mock(return_value=QMessageBox.StandardButton.Save),
+    )
+    save_dialog = Mock(return_value=(str(path), "S4MC Project (*.json)"))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save_dialog)
+    window.name_input.setText("Saved on close")
+
+    assert window.close()
+    save_dialog.assert_called_once()
+    assert repository.open(path).name == "Saved on close"
 
 
 def test_workspace_navigation_shows_project_and_empty_elements_state(
@@ -529,6 +559,15 @@ def test_workspace_and_trait_editor_remain_scrollable_at_compact_size(
 
     assert editor.scroll_area.verticalScrollBar().maximum() > 0
     assert editor.save_trait_button.isVisible()
+    editor.scroll_area.verticalScrollBar().setValue(
+        editor.scroll_area.verticalScrollBar().maximum()
+    )
+    qt_app.processEvents()
+    delete_button_rect = QRect(
+        editor.delete_button.mapTo(editor.scroll_area.viewport(), QPoint(0, 0)),
+        editor.delete_button.size(),
+    )
+    assert editor.scroll_area.viewport().rect().contains(delete_button_rect)
     assert window.projects_scroll_area.widgetResizable()
     window.close()
 
@@ -621,3 +660,91 @@ def test_input_copy_and_full_error_copy_are_available(qt_app: QApplication) -> N
     dialog.copy_button.click()
 
     assert qt_app.clipboard().text() == "Complete error detail\nwith a second line"
+
+
+def test_standard_copy_shortcuts_work_in_text_fields_and_info_labels(
+    tmp_path: Path,
+    qt_app: QApplication,
+) -> None:
+    service = ProjectService(ProjectRepository())
+    path = tmp_path / "copyable" / "project.json"
+    project = service.create_project(path, "Copyable project")
+    window = MainWindow(service, project, path)
+    window.navigation.setCurrentRow(1)
+    window._add_trait()
+    editor = next(iter(window._trait_editors.values()))
+    window.show()
+    qt_app.processEvents()
+    expected_flags = (
+        Qt.TextInteractionFlag.TextSelectableByMouse
+        | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+
+    for label in window.findChildren(QLabel):
+        assert label.textInteractionFlags() & expected_flags == expected_flags
+    for label in editor.findChildren(QLabel):
+        assert label.textInteractionFlags() & expected_flags == expected_flags
+
+    editor.name_input.setText("Select, copy, and paste")
+    editor.name_input.setFocus()
+    QTest.keySequence(editor.name_input, QKeySequence.StandardKey.SelectAll)
+    assert editor.name_input.selectedText() == "Select, copy, and paste"
+    QTest.keySequence(editor.name_input, QKeySequence.StandardKey.Copy)
+    assert qt_app.clipboard().text() == "Select, copy, and paste"
+    qt_app.clipboard().setText("Pasted with Command-V")
+    QTest.keySequence(editor.name_input, QKeySequence.StandardKey.SelectAll)
+    QTest.keySequence(editor.name_input, QKeySequence.StandardKey.Paste)
+    assert editor.name_input.text() == "Pasted with Command-V"
+    editor.description_input.setPlainText("Plain text selection")
+    editor.description_input.setFocus()
+    QTest.keySequence(editor.description_input, QKeySequence.StandardKey.SelectAll)
+    QTest.keySequence(editor.description_input, QKeySequence.StandardKey.Copy)
+    assert qt_app.clipboard().text() == "Plain text selection"
+    window._save_project()
+    window.close()
+
+
+def test_opening_legacy_absolute_icons_warns_and_preserves_paths(
+    tmp_path: Path,
+) -> None:
+    repository = ProjectRepository()
+    service = ProjectService(repository)
+    path = tmp_path / "legacy-icons" / "project.json"
+    existing_image = tmp_path / "outside.png"
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    assert image.save(str(existing_image))
+    missing_image = tmp_path / "missing.png"
+    project = Project(
+        name="Legacy icons",
+        elements=[
+            Trait(
+                name="Available external image",
+                internal_name="available",
+                icon_path=str(existing_image),
+            ),
+            Trait(
+                name="Missing external image",
+                internal_name="missing",
+                icon_path=str(missing_image),
+            ),
+        ],
+    )
+    repository.save(path, project)
+    reopened = service.open_project(path)
+    window = MainWindow(service, reopened, path)
+    window.navigation.setCurrentRow(1)
+
+    available, missing = [
+        window._trait_editors[element.element_id]
+        for element in reopened.elements
+        if isinstance(element, Trait)
+    ]
+    assert "legacy image remains at an external absolute path" in (
+        available.icon_status_label.text()
+    )
+    assert "unavailable at its saved absolute path" in (
+        missing.icon_status_label.text()
+    )
+    assert available.trait.icon_path == str(existing_image)
+    assert missing.trait.icon_path == str(missing_image)
+    window.close()

@@ -35,7 +35,7 @@ from domain.icon_catalog import IconCatalogImportSummary
 from domain.project import Project
 from presentation.icon_browser import IconBrowserDialog
 from presentation.icon_import_worker import IconCatalogImportWorker
-from presentation.messages import show_error_message
+from presentation.messages import make_labels_selectable, show_error_message
 from presentation.trait_editor import TraitEditor
 from storage.icon_catalog_repository import (
     IconCatalogRepository,
@@ -146,6 +146,7 @@ class MainWindow(QMainWindow):
             QListWidget { border: 0; background: transparent; }
             """
         )
+        make_labels_selectable(self)
 
     def _build_navigation(self) -> QWidget:
         panel = QWidget()

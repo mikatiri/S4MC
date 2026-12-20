@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from application.icon_catalog_service import IconCatalogService
 from domain.icon_catalog import IconCatalogRecord
+from presentation.messages import make_labels_selectable
 from storage.icon_catalog_repository import IconCatalogStorageError
 
 PAGE_SIZE = 60
@@ -124,6 +125,7 @@ class IconBrowserDialog(QDialog):
         self.next_button.clicked.connect(self._next_page)
         self.results.currentItemChanged.connect(self._show_selection)
         self.results.itemDoubleClicked.connect(self._accept_selection)
+        make_labels_selectable(self)
 
     def _load_packs(self) -> None:
         try:

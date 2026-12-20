@@ -1,7 +1,16 @@
 """Selectable message dialogs with an explicit copy-full-text action."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
+
+
+def make_labels_selectable(parent: QWidget) -> None:
+    flags = (
+        Qt.TextInteractionFlag.TextSelectableByMouse
+        | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+    for label in parent.findChildren(QLabel):
+        label.setTextInteractionFlags(flags)
 
 
 class CopyableMessageBox(QMessageBox):

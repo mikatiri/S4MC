@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from application.project_asset_service import ProjectAssetError, ProjectAssetService
 from domain.elements import IconCatalogReference, Trait, TraitLocalization
 from domain.locales import VERIFIED_GAME_LOCALES
-from presentation.messages import show_error_message
+from presentation.messages import make_labels_selectable, show_error_message
 
 
 class TraitEditor(QWidget):
@@ -233,6 +233,7 @@ class TraitEditor(QWidget):
             lambda: self.save_requested.emit(self._trait)
         )
         self.delete_button.clicked.connect(self._request_delete)
+        make_labels_selectable(self)
 
     def set_trait(self, trait: Trait) -> None:
         self._saved_trait = trait
@@ -482,6 +483,7 @@ class TraitEditor(QWidget):
                 "store a Resource Key reference instead."
             )
         else:
+            is_legacy_external = Path(self._trait.icon_path).is_absolute()
             try:
                 preview_path = self._asset_service.resolve_icon_path(
                     self._project_path or Path(),
@@ -493,17 +495,25 @@ class TraitEditor(QWidget):
                     "The project-relative image path is invalid or unavailable."
                 )
             else:
-                self.icon_path_label.setText(f"Project image: {self._trait.icon_path}")
-                if preview_path.is_file():
+                prefix = "Legacy external image" if is_legacy_external else "Project image"
+                self.icon_path_label.setText(f"{prefix}: {self._trait.icon_path}")
+                if is_legacy_external and preview_path.is_file():
+                    self.icon_status_label.setText(
+                        "This legacy image remains at an external absolute path and "
+                        "will not move with the project. Re-import it to embed a "
+                        "portable copy."
+                    )
+                elif not is_legacy_external and preview_path.is_file():
                     self.icon_status_label.setText(
                         "This image is stored inside the project and moves with it. "
                         "Its dimensions and format passed technical safety checks; "
                         "game export constraints are not confirmed."
                     )
-                elif Path(self._trait.icon_path).is_absolute():
+                elif is_legacy_external:
                     self.icon_status_label.setText(
-                        "Legacy external image reference. Re-import the file to "
-                        "embed it in this project."
+                        "This legacy external image is unavailable at its saved "
+                        "absolute path. Re-select and re-import it to embed a "
+                        "portable copy."
                     )
                 else:
                     self.icon_status_label.setText(
