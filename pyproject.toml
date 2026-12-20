@@ -31,6 +31,9 @@ exclude = ["tests*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+markers = [
+    "integration: requires a user-provided external fixture or local application data",
+]
 
 [tool.ruff]
 target-version = "py312"

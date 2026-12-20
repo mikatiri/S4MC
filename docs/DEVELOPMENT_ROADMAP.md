@@ -1,6 +1,6 @@
 # План разработки MVP S4MC
 
-Статус: project core, GUI workspace и ограниченный по подтверждённым полям Trait model/editor реализованы на macOS ARM64. Импорт каталога иконок по предоставленному HTML — следующий этап; Buff, игровые генераторы, DBPF/export и ID generator остаются незавершенными. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии.
+Статус: project core, GUI workspace, Trait model/editor и отдельный импорт/просмотр каталога иконок реализованы на macOS ARM64. Buff, игровые генераторы, DBPF/export и ID generator остаются незавершенными. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии.
 Дата: 20 декабря 2026 года
 Базовые документы: [исследование](./TECHNICAL_RESEARCH.md), [архитектура](./ARCHITECTURE.md)
 
@@ -60,16 +60,17 @@
 
 **Trait sub-gate пройден:** Qt integration tests подтверждают создание, редактирование, удаление, смену выбора без потери черновика, сохранение/reopen, localization, external image reference, Resource Key 64-bit round-trip и schema v1 migration. Полный suite: 51 passed; Ruff для затронутых Python-модулей проходит. Buff/XML/STBL editors не реализованы. Windows verification выполняется на near-final версии.
 
-## Следующий этап — импорт каталога иконок
+## Этап — импорт каталога иконок (завершен)
 
-1. **Исследование HTML-примера выполнено:** файл пользователя 104,858,447 bytes; корректный потоковый анализ обнаружил 12,878 `div.icon-item`, по одному embedded PNG и Resource Key на запись, 37 pack identifiers. Текст может быть разбит между входными chunks; корректный parser обязан собирать непрерывные text fragments перед разбором.
-2. Исправить интеграционную статистику и зафиксировать все варианты необязательных labels/metadata, PNG dimensions, source texture format и mip metadata.
-3. Реализовать безопасный потоковый HTML importer с лимитами и без JavaScript/URL execution.
-4. Создать SQLite index и локальный bounded cache/thumbnail pipeline вне JSON-проекта.
-5. Добавить отдельный Icon Browser с поиском, фильтрацией и подтверждением выбора.
-6. Проверить синтетические unit fixtures и полный пользовательский HTML без включения его или изображений в Git; замерить время и peak memory.
+1. **Формат проверен на пользовательском образце:** файл 104,858,447 bytes; 12,878 карточек `div.icon-item`, 12,878 уникальных TGI и встроенных PNG, 37 pack identifiers. Выявлены DST5 (9,709), Uncompressed (3,017), DST1 (152), 151 уникальное source-разрешение; metadata mip/slot optional и не везде присутствует.
+2. Реализован потоковый parser и preflight: HTML ≤256 MiB, markup token ≤128 KiB, card text ≤64 KiB, ≤100,000 карточек; JavaScript не исполняется, внешние URL не загружаются.
+3. Реализованы отдельные SQLite catalog и content-addressed PNG/thumbnail cache в app-data, с лимитом cache 512 MiB, per-image limit 16 MiB и размерными/pixel bounds. uint64 Instance хранится в точной 16-character hex форме.
+4. Реализованы повторный import/upsert по source ID + TGI, поиск по имени/TGI, фильтр pack, постраничная выдача, превью/подробности/подтверждение выбора. GUI импорт запускается в Qt worker thread.
+5. **Проверено полным импортом:** 12,878 записей добавлено, пропусков нет, 37 packs; повторный импорт — 0 новых / 12,878 обновлений. Время первого импорта — 32.43 s. Кэш — 147,311,477 bytes. `/usr/bin/time -l` для двух импортов сообщил максимум RSS 179,027,968 bytes (≈171 MiB) и peak memory footprint 87,050,432 bytes (≈83 MiB); замер относится к процессу pytest, включая Qt/pytest overhead. Полный HTML и PNG не добавлялись в Git.
+6. Synthetic tests проверяют malformed/incomplete HTML, bad TGI/Base64/PNG, external image URLs, cache limit, idempotent import, Unicode/name/key search, pack filters, 64-bit Instance, bounded parser memory и Qt browser/workflow. Отдельный integration test можно повторить с внешним fixture:
+   `S4MC_ICON_CATALOG_HTML="/path/to/iconsSims4.html" pytest -m integration tests/test_icon_catalog_integration.py`
 
-**Gate:** импорт воспроизводим, повторный импорт обновляет записи без дубликатов, user HTML и встроенные изображения не попадают в Git, memory measurement соответствует заданным лимитам; Trait model не изменяется без подтверждённого integration contract.
+**Gate пройден для локального каталога:** фактическая интеграция с Trait намеренно не выполнена; выбор возвращает отдельную catalog record и не доказывает допустимость игровых настроек. Файл пользователя и изображения остаются внешними источниками и не включаются в репозиторий. Windows-тестирование приложения остается обязательным near-final gate.
 
 ## Этап 5 — генерация и проверка
 

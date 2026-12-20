@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import UUID
 
 from pydantic import ValidationError
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -26,10 +26,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from application.icon_catalog_service import IconCatalogService
 from application.project_service import ProjectService, TraitService
 from domain.elements import LegacyElement, Trait
+from domain.icon_catalog import IconCatalogImportSummary
 from domain.project import Project
+from presentation.icon_browser import IconBrowserDialog
+from presentation.icon_import_worker import IconCatalogImportWorker
 from presentation.trait_editor import TraitEditor
+from storage.icon_catalog_repository import (
+    IconCatalogRepository,
+    IconCatalogStorageError,
+)
 from storage.project_repository import ProjectRepositoryError
 
 
@@ -40,15 +48,19 @@ class MainWindow(QMainWindow):
         project: Project | None = None,
         project_path: Path | None = None,
         trait_service: TraitService | None = None,
+        icon_catalog_service: IconCatalogService | None = None,
     ) -> None:
         super().__init__()
         self._project_service = project_service
         self._trait_service = trait_service or TraitService()
+        self._icon_catalog_service = icon_catalog_service
         self._project: Project | None = None
         self._saved_project: Project | None = None
         self._project_path: Path | None = None
         self._loading = False
         self._trait_editors: dict[UUID, TraitEditor] = {}
+        self._icon_import_thread: QThread | None = None
+        self._icon_import_worker: IconCatalogImportWorker | None = None
 
         self.setWindowTitle("S4MC")
         self.resize(1120, 720)
@@ -241,6 +253,87 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         exit_action = file_menu.addAction("Exit")
         exit_action.triggered.connect(self.close)
+
+        tools_menu = self.menuBar().addMenu("&Tools")
+        self.import_icons_action = tools_menu.addAction("Import Icon Catalog…")
+        self.import_icons_action.triggered.connect(self._import_icon_catalog)
+        self.browse_icons_action = tools_menu.addAction("Browse Icons…")
+        self.browse_icons_action.triggered.connect(self._browse_icon_catalog)
+
+    def _get_icon_catalog_service(self) -> IconCatalogService:
+        if self._icon_catalog_service is None:
+            repository = IconCatalogRepository.from_default_location()
+            self._icon_catalog_service = IconCatalogService(repository)
+        return self._icon_catalog_service
+
+    def _import_icon_catalog(self) -> None:
+        if self._icon_import_thread is not None:
+            return
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Icon Catalog",
+            str(Path.home()),
+            "HTML files (*.html *.htm);;All Files (*)",
+        )
+        if not file_path:
+            return
+
+        thread = QThread(self)
+        worker = IconCatalogImportWorker(
+            self._get_icon_catalog_service(), Path(file_path)
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._icon_import_completed)
+        worker.failed.connect(self._icon_import_failed)
+        worker.completed.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._icon_import_thread_finished)
+        self._icon_import_thread = thread
+        self._icon_import_worker = worker
+        self.import_icons_action.setEnabled(False)
+        self.browse_icons_action.setEnabled(False)
+        self.message_label.setText("Importing icon catalog…")
+        thread.start()
+
+    def _icon_import_completed(self, value: object) -> None:
+        if not isinstance(value, IconCatalogImportSummary):
+            self._icon_import_failed("Icon catalog import returned an invalid result")
+            return
+        self.message_label.setText(
+            f"Icon catalog imported: {value.records_inserted} added, "
+            f"{value.records_updated} updated, {value.records_skipped} skipped "
+            f"in {value.elapsed_seconds:.1f}s"
+        )
+
+    def _icon_import_failed(self, message: str) -> None:
+        self.message_label.setText(f"Icon catalog import failed: {message}")
+        QMessageBox.warning(self, "Icon Catalog Import Failed", message)
+
+    def _icon_import_thread_finished(self) -> None:
+        self._icon_import_thread = None
+        self._icon_import_worker = None
+        self.import_icons_action.setEnabled(True)
+        self.browse_icons_action.setEnabled(True)
+
+    def _browse_icon_catalog(self) -> None:
+        try:
+            dialog = IconBrowserDialog(self._get_icon_catalog_service(), self)
+        except IconCatalogStorageError as error:
+            QMessageBox.warning(self, "Icon Catalog Unavailable", str(error))
+            return
+        if dialog.exec() != IconBrowserDialog.DialogCode.Accepted:
+            return
+        record = dialog.selected_record
+        if record is None:
+            return
+        key = record.resource_key
+        self.message_label.setText(
+            f"Selected icon {record.name} — "
+            f"{key.type:08X}:{key.group:08X}:{key.instance:016X}. "
+            "The selection has not been applied to a Trait."
+        )
 
     def _set_project(self, project: Project | None, path: Path | None) -> None:
         self._loading = True
@@ -586,6 +679,12 @@ class MainWindow(QMainWindow):
         self._set_project(saved_project, path)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._icon_import_thread is not None:
+            self.message_label.setText(
+                "Wait for the icon catalog import to finish before closing."
+            )
+            event.ignore()
+            return
         if self._confirm_unsaved_changes():
             event.accept()
         else:

@@ -1,6 +1,6 @@
 # Архитектура S4MC
 
-Статус: project core и базовый Trait model/editor реализованы и проверены тестами на macOS ARM64. Buff, игровая генерация и resource export не реализованы. S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
+Статус: project core, Trait model/editor и отдельный импорт/просмотр каталога иконок реализованы и проверены на macOS ARM64. Каталог не изменяет Trait и не подтверждает игровые настройки. Buff, игровая генерация и resource export не реализованы. S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
 Дата: 20 декабря 2026 года
 Исходные требования: [Техническое задание](../Техническое_задание.md)
 Выводы и ограничения исследования: [TECHNICAL_RESEARCH.md](./TECHNICAL_RESEARCH.md)
@@ -70,7 +70,15 @@ worklog/              dated record of completed user requests
 
 Создавать только каталоги/модули, которые начинают содержать реальную функциональность. Архитектура допускает дополнительные типы элементов без универсальной модели с десятками optional полей.
 
-Текущий реализованный минимум: `app` запускает приложение; `presentation` содержит главное окно и отдельный `TraitEditor`; `application` — `ProjectService` и `TraitService`; `domain` — `Project`, typed `Trait`, localization value, optional `GameResourceKey` и пустой `TraitTuning`; `storage` — переносимый JSON repository с миграцией и legacy payload preservation. Игровые adapters остаются целевыми компонентами, а не утверждением об уже существующем функционале.
+Текущий реализованный минимум: `app` запускает приложение; `presentation` содержит главное окно, `TraitEditor`, отдельный `IconBrowserDialog` и Qt worker импорта; `application` — project/Trait services, потоковый HTML importer и `IconCatalogService`; `domain` — Project, typed Trait и модели локального каталога; `storage` — переносимый JSON repository и отдельный SQLite icon-catalog repository с локальным file cache. Игровые adapters остаются целевыми компонентами, а не утверждением об уже существующем функционале.
+
+### Локальный каталог иконок
+
+Импорт HTML инициируется пользователем. Parser не запускает сценарии и не делает сетевых запросов, ограничивает размер файла, markup token, число карточек и накопленный текст карточки. Каждая карточка обрабатывается отдельно; принимаются только встроенные PNG data URLs с валидной Base64/PNG-структурой и ограниченными размерами изображения. Неполные, поврежденные, некорректные по TGI и неподдержанные записи отражаются в `skipped_by_reason`.
+
+`IconCatalogService` преобразует только проверенные карточки в отдельные локальные записи. `IconCatalogRepository` хранит 64-битный Instance как 16-значную hex-строку (не SQLite signed INTEGER), source ID, pack identifier, source texture metadata и пути к content-addressed PNG/thumbnail cache. База и cache размещаются в app-data, вне переносимого project JSON; общий cache ограничен 512 MiB. Импорт транзакционный, повторный импорт того же canonical source обновляет существующие записи по source ID + TGI.
+
+`IconBrowserDialog` загружает страницы по 60 записей и миниатюры только видимой страницы. Он позволяет искать по имени/TGI, фильтровать по pack identifier, просматривать preview и подтверждать выбор записи. Выбор пока только возвращает запись вызывающему коду: Trait/resource-key integration намеренно не реализована, а присутствие иконки в каталоге не является доказательством валидности Trait tuning.
 
 ## 4. Основные контракты данных
 
@@ -128,6 +136,7 @@ XML-resource хранит исходный текст, его происхожд
 
 - `ProjectService`: create/open/save, проектные метаданные, версионирование и backups.
 - `TraitService`: добавить, обновить и удалить typed Trait внутри `Project`.
+- `IconCatalogService`: импортировать HTML-каталог, искать записи, перечислять packs и выдавать пути к локальным изображениям.
 
 Будущие application-level контракты:
 
@@ -143,6 +152,7 @@ XML-resource хранит исходный текст, его происхожд
 - `StblSerializer`: localization model ↔ STBL bytes после проверки формата.
 - `SimDataReader`: typed SimData schema/resource inspection; SimData writer включать в export для связанного Trait/Buff, пока runtime-тест не подтвердит, что он не требуется.
 - `PackageWriter`: add resources, write package, reopen/read back. S4TK 0.6.14 прошел воспроизводимый read/write/read на FullBuild, DeltaBuild и двух user-mod PACKAGE на macOS, сохранил TGI/проверенные unknown payload и стабильно сериализовал повторные outputs. Hardened research runner имеет preflight/resource budgets, single input snapshot, canonical output path и worker timeout; clean install проверен, `npm audit` — 0 vulnerabilities. Это не подтверждает все known resources; DATA Combined Tuning нормализуется в XML и проверен только по повторному hash нормализованного DOM, а не как lossless binary conversion. Windows не тестировалась, OS-level RSS isolation и license notice review остаются нерешенными, in-game validation отсутствует; поэтому DBPF integration остается заблокированной. Эти вопросы не блокируют общий форматонезависимый core.
+- `IconCatalogRepository`: локальная SQLite база и ограниченный PNG cache для пользовательского HTML-каталога; каталог отделен от проекта и не входит в PACKAGE/export pipeline.
 
 Ошибки не маскируются. Сервис возвращает diagnostics либо поднимает типизированную ошибку, а UI показывает ее пользователю. «Успешная» заглушка или пустой PACKAGE недопустимы.
 
