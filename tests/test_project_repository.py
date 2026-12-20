@@ -25,6 +25,51 @@ def test_create_save_and_reopen_project(tmp_path: Path) -> None:
     assert json.loads(path.read_text(encoding="utf-8"))["elements"] == []
 
 
+def test_create_project_in_directory_makes_named_project_folder(
+    tmp_path: Path,
+) -> None:
+    projects_directory = tmp_path / "Documents" / "S4MC Projects"
+    repository = ProjectRepository()
+
+    project, path = repository.create_in_directory(
+        projects_directory, "Science Project"
+    )
+
+    assert projects_directory.is_dir()
+    assert path == projects_directory / "Science Project" / "project.json"
+    assert repository.open(path).project_id == project.project_id
+
+
+def test_duplicate_project_name_uses_new_folder_without_overwriting(
+    tmp_path: Path,
+) -> None:
+    repository = ProjectRepository()
+    projects_directory = tmp_path / "projects"
+    first, first_path = repository.create_in_directory(
+        projects_directory, "Same name"
+    )
+    first_contents = first_path.read_bytes()
+
+    second, second_path = repository.create_in_directory(
+        projects_directory, "Same name"
+    )
+
+    assert second_path == projects_directory / "Same name (2)" / "project.json"
+    assert first_path.read_bytes() == first_contents
+    assert repository.open(first_path).project_id == first.project_id
+    assert repository.open(second_path).project_id == second.project_id
+
+
+def test_project_name_cannot_escape_selected_directory(tmp_path: Path) -> None:
+    projects_directory = tmp_path / "projects"
+    repository = ProjectRepository()
+
+    _, path = repository.create_in_directory(projects_directory, "../outside")
+
+    assert path.parent.parent == projects_directory
+    assert path.is_file()
+
+
 def test_open_rejects_corrupted_json(tmp_path: Path) -> None:
     path = tmp_path / "broken.json"
     path.write_text('{"schema_version": ', encoding="utf-8")

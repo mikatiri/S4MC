@@ -40,10 +40,12 @@
 1. **Готово:** запуск `python -m app.main` и главное окно PySide6.
 2. **Готово:** меню, навигационная панель, центральная рабочая область, панель свойств и нижняя панель сообщений.
 3. **Готово:** GUI вызывает `ProjectService`; прямой JSON I/O в presentation отсутствует.
-4. **Готово:** New/Open/Save/Save As, отображение имени и состояния, стартовый экран и предупреждение о несохраненных изменениях.
-5. **Проверено:** GUI workflow тестируется с offscreen Qt; реальный entry point показал видимое окно в smoke test на macOS ARM64. Упаковка `.app` и Windows GUI пока не проверялись.
+4. **Готово:** New спрашивает имя, предлагает `~/Documents/S4MC Projects` и позволяет выбрать другую директорию; создается отдельная папка с `project.json`, совпадающие имена не перезаписывают прежние проекты.
+5. **Готово:** видимая Save button и стандартный Qt Save shortcut (`Cmd+S` на macOS, `Ctrl+S` на Windows); кнопка активна только при unsaved edits; close prompt предлагает Save/Discard/Cancel.
+6. **Готово:** Projects/Elements переключают центральную область; Projects показывает метаданные и путь, Elements — реальные записи или пустое состояние.
+7. **Проверено:** GUI workflows тестируются с offscreen Qt; реальный entry point показал видимое окно на macOS ARM64. Упаковка `.app` и Windows GUI пока не проверялись.
 
-**Gate bootstrap пройден на macOS:** create/edit/save/reopen покрыты GUI/repository тестами, запуск окна проверен отдельно. Обязательные Windows install/test/build/smoke остаются near-final gate перед выпуском.
+**Gate bootstrap проверен на macOS ARM64:** тесты покрывают выбор расположения, отдельную папку, открытие произвольного пути без изменения файла, Save/no-op state, close Save/Discard/Cancel, пустой проект и переключение страниц. Текущий полный suite: 37 passed; измененные Python-файлы проходят Ruff. Обязательные Windows install/test/build/smoke остаются near-final gate перед выпуском.
 
 ## Этап 4 — редакторы элементов
 

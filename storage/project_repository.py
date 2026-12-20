@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Callable, Mapping
@@ -38,6 +39,28 @@ class ProjectRepository:
     def create(self, path: Path, name: str, description: str = "") -> Project:
         project = Project(name=name, description=description)
         return self.save(path, project)
+
+    def create_in_directory(
+        self, directory: Path, name: str, description: str = ""
+    ) -> tuple[Project, Path]:
+        project = Project(name=name, description=description)
+        projects_directory = self.ensure_directory(directory)
+        project_directory = self._create_project_directory(
+            projects_directory, project.name
+        )
+        project_path = project_directory / "project.json"
+        return self.save(project_path, project), project_path
+
+    @staticmethod
+    def ensure_directory(directory: Path) -> Path:
+        target = Path(directory).expanduser()
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise ProjectRepositoryError(
+                f"Could not create projects directory '{target}': {error}"
+            ) from error
+        return target
 
     def open(self, path: Path) -> Project:
         try:
@@ -152,3 +175,40 @@ class ProjectRepository:
             if temporary_backup is not None:
                 temporary_backup.unlink(missing_ok=True)
         return backup_path
+
+    @classmethod
+    def _create_project_directory(cls, parent: Path, project_name: str) -> Path:
+        base_name = cls._project_directory_name(project_name)
+        suffix = 1
+        while True:
+            name = base_name if suffix == 1 else f"{base_name} ({suffix})"
+            candidate = parent / name
+            try:
+                candidate.mkdir()
+            except FileExistsError:
+                suffix += 1
+                continue
+            except OSError as error:
+                raise ProjectRepositoryError(
+                    f"Could not create project directory '{candidate}': {error}"
+                ) from error
+            return candidate
+
+    @staticmethod
+    def _project_directory_name(project_name: str) -> str:
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", project_name).strip(" .")
+        if not name:
+            name = "Project"
+        reserved_names = {
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
+            *(f"COM{number}" for number in range(1, 10)),
+            *(f"LPT{number}" for number in range(1, 10)),
+        }
+        if name.split(".", maxsplit=1)[0].upper() in reserved_names:
+            name = f"_{name}"
+        while len(name.encode("utf-8")) > 180:
+            name = name[:-1].rstrip(" .")
+        return name or "Project"

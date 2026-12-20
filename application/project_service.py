@@ -15,6 +15,17 @@ class ProjectService:
     ) -> Project:
         return self._repository.create(path, name, description)
 
+    def create_project_in_directory(
+        self, directory: Path, name: str, description: str = ""
+    ) -> tuple[Project, Path]:
+        return self._repository.create_in_directory(directory, name, description)
+
+    def default_projects_directory(self) -> Path:
+        return Path.home() / "Documents" / "S4MC Projects"
+
+    def prepare_default_projects_directory(self) -> Path:
+        return self._repository.ensure_directory(self.default_projects_directory())
+
     def open_project(self, path: Path) -> Project:
         return self._repository.open(path)
 
