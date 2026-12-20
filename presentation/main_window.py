@@ -1,6 +1,7 @@
 """Main S4MC project window."""
 
 from pathlib import Path
+from uuid import UUID
 
 from pydantic import ValidationError
 from PySide6.QtCore import Qt
@@ -13,7 +14,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -23,8 +26,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from application.project_service import ProjectService
+from application.project_service import ProjectService, TraitService
+from domain.elements import LegacyElement, Trait
 from domain.project import Project
+from presentation.trait_editor import TraitEditor
 from storage.project_repository import ProjectRepositoryError
 
 
@@ -34,12 +39,16 @@ class MainWindow(QMainWindow):
         project_service: ProjectService,
         project: Project | None = None,
         project_path: Path | None = None,
+        trait_service: TraitService | None = None,
     ) -> None:
         super().__init__()
         self._project_service = project_service
+        self._trait_service = trait_service or TraitService()
         self._project: Project | None = None
+        self._saved_project: Project | None = None
         self._project_path: Path | None = None
         self._loading = False
+        self._trait_editors: dict[UUID, TraitEditor] = {}
 
         self.setWindowTitle("S4MC")
         self.resize(1120, 720)
@@ -151,18 +160,41 @@ class MainWindow(QMainWindow):
         elements_panel = QWidget()
         elements_panel.setObjectName("workPanel")
         elements_layout = QVBoxLayout(elements_panel)
+        elements_header = QHBoxLayout()
         elements_title = QLabel("Elements")
         elements_title.setStyleSheet("font-size: 24px; font-weight: 600;")
-        elements_layout.addWidget(elements_title)
+        elements_header.addWidget(elements_title)
+        elements_header.addStretch(1)
+        self.add_element_button = QPushButton("Add Element")
+        self.add_element_menu = QMenu(self.add_element_button)
+        self.add_trait_action = self.add_element_menu.addAction("Trait")
+        self.add_trait_action.triggered.connect(self._add_trait)
+        self.add_element_button.setMenu(self.add_element_menu)
+        elements_header.addWidget(self.add_element_button)
+        elements_layout.addLayout(elements_header)
         self.elements_empty_label = QLabel(
             "Open or create a project to view its elements."
         )
         self.elements_empty_label.setWordWrap(True)
         self.elements_empty_label.setProperty("role", "muted")
         elements_layout.addWidget(self.elements_empty_label)
+        self.elements_content = QWidget()
+        elements_content_layout = QHBoxLayout(self.elements_content)
         self.elements_list = QListWidget()
+        self.elements_list.setMinimumWidth(150)
         self.elements_list.setVisible(False)
-        elements_layout.addWidget(self.elements_list, 1)
+        self.elements_list.currentRowChanged.connect(self._show_selected_element)
+        elements_content_layout.addWidget(self.elements_list)
+        self.element_editor_stack = QStackedWidget()
+        self.element_editor_placeholder = QLabel(
+            "Select an element to edit it."
+        )
+        self.element_editor_placeholder.setWordWrap(True)
+        self.element_editor_placeholder.setProperty("role", "muted")
+        self.element_editor_stack.addWidget(self.element_editor_placeholder)
+        elements_content_layout.addWidget(self.element_editor_stack, 1)
+        self.elements_content.setVisible(False)
+        elements_layout.addWidget(self.elements_content, 1)
         self.workspace_pages.addWidget(elements_panel)
         return self.workspace_pages
 
@@ -213,11 +245,13 @@ class MainWindow(QMainWindow):
     def _set_project(self, project: Project | None, path: Path | None) -> None:
         self._loading = True
         self._project = project
+        self._saved_project = project
         self._project_path = path
         has_project = project is not None
         self.name_input.setEnabled(has_project)
         self.description_input.setEnabled(has_project)
         self.save_as_action.setEnabled(has_project)
+        self.add_element_button.setEnabled(has_project)
 
         if project is None:
             self.name_input.clear()
@@ -228,13 +262,11 @@ class MainWindow(QMainWindow):
                 "Create or open a project to see its details."
             )
             self.project_details.clear()
-            self.elements_list.clear()
-            self.elements_list.setVisible(False)
             self.elements_empty_label.setText(
                 "Open or create a project to view its elements."
             )
-            self.elements_empty_label.setVisible(True)
             self.message_label.setText("Ready")
+            self._refresh_elements_list()
         else:
             self.name_input.setText(project.name)
             self.description_input.setPlainText(project.description)
@@ -248,20 +280,10 @@ class MainWindow(QMainWindow):
                 f"Created: {project.created_at.isoformat(timespec='seconds')}\n"
                 f"Last modified: {project.updated_at.isoformat(timespec='seconds')}"
             )
-            self.elements_list.clear()
-            self.elements_list.addItems(
-                [
-                    f"Element {index}"
-                    for index, _ in enumerate(project.elements, start=1)
-                ]
+            self.message_label.setText(
+                f"Saved · {path}" if path is not None else "Project ready"
             )
-            has_elements = bool(project.elements)
-            self.elements_list.setVisible(has_elements)
-            self.elements_empty_label.setText(
-                "No elements have been created in this project yet."
-            )
-            self.elements_empty_label.setVisible(not has_elements)
-            self.message_label.setText(f"Saved · {path}")
+            self._refresh_elements_list()
         self._loading = False
         self._refresh_save_state()
 
@@ -281,12 +303,15 @@ class MainWindow(QMainWindow):
             self.workspace_pages.setCurrentIndex(page)
 
     def _is_dirty(self) -> bool:
-        if self._project is None:
+        if self._project is None or self._saved_project is None:
             return False
-        return (
+        pending_details = (
             self.name_input.text() != self._project.name
             or self.description_input.toPlainText() != self._project.description
         )
+        current_data = self._project.model_dump(exclude={"updated_at"})
+        saved_data = self._saved_project.model_dump(exclude={"updated_at"})
+        return pending_details or current_data != saved_data
 
     def _mark_dirty(self) -> None:
         if self._loading or self._project is None:
@@ -302,6 +327,142 @@ class MainWindow(QMainWindow):
         self.message_label.setText(
             "Unsaved changes" if self._is_dirty() else "No unsaved changes"
         )
+        self._refresh_save_state()
+
+    def _refresh_elements_list(self, select_id: UUID | None = None) -> None:
+        self._trait_editors.clear()
+        self.elements_list.clear()
+        while self.element_editor_stack.count() > 1:
+            page = self.element_editor_stack.widget(1)
+            self.element_editor_stack.removeWidget(page)
+            page.deleteLater()
+        self.element_editor_stack.setCurrentWidget(self.element_editor_placeholder)
+
+        if self._project is None:
+            self.add_element_button.setEnabled(False)
+            self.elements_content.setVisible(False)
+            self.elements_empty_label.setText(
+                "Open or create a project to view its elements."
+            )
+            self.elements_empty_label.setVisible(True)
+            return
+
+        self.add_element_button.setEnabled(True)
+        self.elements_empty_label.setText(
+            "No elements have been created in this project yet."
+        )
+        if not self._project.elements:
+            self.elements_content.setVisible(False)
+            self.elements_empty_label.setVisible(True)
+            return
+
+        self.elements_empty_label.setVisible(False)
+        self.elements_content.setVisible(True)
+        for element in self._project.elements:
+            if isinstance(element, Trait):
+                label = element.name or "Untitled Trait"
+                item_data = str(element.element_id)
+                editor = TraitEditor(element, self)
+                editor.trait_changed.connect(self._on_trait_changed)
+                editor.delete_requested.connect(self._delete_trait)
+                self._trait_editors[element.element_id] = editor
+                self.element_editor_stack.addWidget(editor)
+            elif isinstance(element, LegacyElement):
+                label = "Legacy element (preserved)"
+                item_data = str(element.element_id)
+            else:
+                continue
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, item_data)
+            self.elements_list.addItem(item)
+
+        self.elements_list.setVisible(True)
+        selected_row = 0
+        if select_id is not None:
+            for row in range(self.elements_list.count()):
+                item = self.elements_list.item(row)
+                if item.data(Qt.ItemDataRole.UserRole) == str(select_id):
+                    selected_row = row
+                    break
+        self.elements_list.setCurrentRow(selected_row)
+        self._show_selected_element(selected_row)
+
+    def _show_selected_element(self, row: int) -> None:
+        if row < 0:
+            self.element_editor_stack.setCurrentWidget(self.element_editor_placeholder)
+            return
+        item = self.elements_list.item(row)
+        if item is None:
+            return
+        try:
+            element_id = UUID(item.data(Qt.ItemDataRole.UserRole))
+        except (TypeError, ValueError):
+            return
+        editor = self._trait_editors.get(element_id)
+        if editor is not None:
+            trait = next(
+                (
+                    element
+                    for element in (self._project.elements if self._project else [])
+                    if isinstance(element, Trait) and element.element_id == element_id
+                ),
+                None,
+            )
+            if trait is not None:
+                editor.set_trait(trait)
+            self.element_editor_stack.setCurrentWidget(editor)
+            return
+        self.element_editor_placeholder.setText(
+            "This older project element is preserved, but its type is not supported "
+            "by the current editor."
+        )
+        self.element_editor_stack.setCurrentWidget(self.element_editor_placeholder)
+
+    def _add_trait(self) -> None:
+        if self._project is None:
+            return
+        self._project, trait = self._trait_service.add_trait(self._project)
+        self._refresh_elements_list(trait.element_id)
+        self.message_label.setText("Unsaved changes")
+        self._refresh_save_state()
+
+    def _on_trait_changed(self, value: object) -> None:
+        if self._project is None or not isinstance(value, Trait):
+            return
+        try:
+            self._project = self._trait_service.update_trait(self._project, value)
+        except (ValueError, ValidationError) as error:
+            self.message_label.setText(f"Could not update Trait: {error}")
+            return
+        for row in range(self.elements_list.count()):
+            item = self.elements_list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == str(value.element_id):
+                item.setText(value.name or "Untitled Trait")
+                break
+        self.message_label.setText("Unsaved changes")
+        self._refresh_save_state()
+
+    def _delete_trait(self, element_id: object) -> None:
+        if self._project is None or not isinstance(element_id, UUID):
+            return
+        answer = QMessageBox.question(
+            self,
+            "Delete Trait",
+            "Delete this Trait from the project?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self._project = self._trait_service.delete_trait(
+                self._project, element_id
+            )
+        except ValueError as error:
+            self.message_label.setText(f"Could not delete Trait: {error}")
+            return
+        self._refresh_elements_list()
+        self.message_label.setText("Unsaved changes")
         self._refresh_save_state()
 
     def _confirm_unsaved_changes(self) -> bool:
@@ -371,17 +532,6 @@ class MainWindow(QMainWindow):
         self._set_project(project, Path(file_path))
         self.navigation.setCurrentRow(0)
 
-    def _current_project_with_edits(self) -> Project:
-        if self._project is None:
-            raise ProjectRepositoryError("There is no project to save")
-        return Project.model_validate(
-            {
-                **self._project.model_dump(),
-                "name": self.name_input.text(),
-                "description": self.description_input.toPlainText(),
-            }
-        )
-
     def _save_project(self) -> None:
         if self._project is None:
             self.message_label.setText("Create or open a project before saving.")
@@ -422,7 +572,13 @@ class MainWindow(QMainWindow):
 
     def _save_to(self, path: Path) -> None:
         try:
-            edited_project = self._current_project_with_edits()
+            if self._project is None:
+                return
+            edited_project = self._project_service.update_project_details(
+                self._project,
+                self.name_input.text(),
+                self.description_input.toPlainText(),
+            )
             saved_project = self._project_service.save_project(path, edited_project)
         except (ProjectRepositoryError, ValidationError) as error:
             self.message_label.setText(f"Could not save project: {error}")

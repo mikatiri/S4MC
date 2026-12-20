@@ -1,6 +1,6 @@
 # Архитектура S4MC
 
-Статус: минимальное переносимое ядро проекта и GUI-каркас реализованы и проверены на macOS ARM64; Trait/Buff models/editors и resource export не реализованы. S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
+Статус: project core и базовый Trait model/editor реализованы и проверены тестами на macOS ARM64. Buff, игровая генерация и resource export не реализованы. S4TK 0.6.14 остается исследовательским кандидатом, DBPF/export integration заблокирована. Windows — обязательная near-final/final платформа.
 Дата: 20 декабря 2026 года
 Исходные требования: [Техническое задание](../Техническое_задание.md)
 Выводы и ограничения исследования: [TECHNICAL_RESEARCH.md](./TECHNICAL_RESEARCH.md)
@@ -70,13 +70,13 @@ worklog/              dated record of completed user requests
 
 Создавать только каталоги/модули, которые начинают содержать реальную функциональность. Архитектура допускает дополнительные типы элементов без универсальной модели с десятками optional полей.
 
-Текущий реализованный минимум: `app` запускает приложение, `presentation` содержит главное окно, `application` — `ProjectService`, `domain` — только метаданные `Project`, `storage` — переносимый JSON repository. Игровые модели и перечисленные выше adapters остаются целевыми компонентами, а не утверждением об уже существующем функционале.
+Текущий реализованный минимум: `app` запускает приложение; `presentation` содержит главное окно и отдельный `TraitEditor`; `application` — `ProjectService` и `TraitService`; `domain` — `Project`, typed `Trait`, localization value, optional `GameResourceKey` и пустой `TraitTuning`; `storage` — переносимый JSON repository с миграцией и legacy payload preservation. Игровые adapters остаются целевыми компонентами, а не утверждением об уже существующем функционале.
 
 ## 4. Основные контракты данных
 
 ### Проект
 
-Целевая модель `Project` может владеть метаданными, настройками экспорта, коллекциями typed elements, локализациями и ссылками. Это не описание текущей схемы: реализованная schema version 1 содержит только `schema_version`, `project_id`, `name`, `description`, `created_at`, `updated_at` и `elements` (по умолчанию пустой список). Не подтвержденные игровые поля не добавлены. Проект открывается из переносимого JSON; перенос не требует SQLite.
+Целевая модель `Project` может владеть метаданными, настройками экспорта, коллекциями typed elements, локализациями и ссылками. Реализованная schema version 2 содержит `schema_version`, `project_id`, `name`, `description`, `created_at`, `updated_at` и typed `elements` (по умолчанию пустой список). Явная миграция schema v1 оборачивает прежние неизвестные словари как preserved legacy payload; она не отбрасывает их поля. Не подтвержденные игровые настройки не добавлены. Проект открывается из переносимого JSON; перенос не требует SQLite.
 
 Рекомендуемая схема файлов проекта:
 
@@ -103,6 +103,9 @@ worklog/              dated record of completed user requests
 
 - Каждый тип имеет собственную Pydantic-модель и схему сериализации.
 - Внутренние ID независимы от отображаемых имен и игровых Resource Keys.
+- Реализован `Trait`: project UUID, authoring name, internal name, description, расширяемая карта локализованных name/description, optional external icon path, optional typed TGI и отдельный пустой tuning container. TGI хранит uint32 type/group и uint64 instance; ключ автоматически не генерируется и не назначается.
+- Локальные исследования подтвердили для `trait_Savant` существование `display_name` и `trait_description` STBL labels и Trait→Buff `buff_type` reference. Это не задаёт универсальную схему tuning; `buff_type` и генерация STBL пока не входят в Trait model/editor.
+- Legacy элементы, прочитанные из schema v1, сохраняются в явной opaque-модели и не выдаются за редактируемый Trait.
 - Trait → Buff и прочие связи хранятся ID-ами, проверяются отдельным сервисом и не дублируют вложенные объекты.
 - Удаление используемого элемента требует обнаружить ссылки до удаления; автоматическое исправление ссылок запрещено без явного правила миграции.
 - Импорт неизвестных данных должен давать ошибку или warning с путем, а не незаметно отбрасывать поля.
@@ -121,10 +124,15 @@ XML-resource хранит исходный текст, его происхожд
 
 ## 5. Интерфейсы сервисов
 
-Первый набор application-level контрактов:
+Реализованные application-level use cases:
 
-- `ProjectService`: create/open/save, версионирование и безопасные backups.
-- `ElementService`: add/update/remove typed Trait/Buff.
+- `ProjectService`: create/open/save, проектные метаданные, версионирование и backups.
+- `TraitService`: добавить, обновить и удалить typed Trait внутри `Project`.
+
+Будущие application-level контракты:
+
+- `ElementService`: общие сценарии нескольких типов, если они понадобятся поверх отдельных use cases.
+- `BuffService` / `RelationshipService`: Buff и Trait→Buff references после подтверждения моделей и правил.
 - `RelationshipService`: add/remove/query references и проверка целостности.
 - `ValidationService`: объединение доменных и форматных diagnostics.
 - `ExportService`: собрать snapshot, прервать export при blocking errors, вернуть отчет о выходных файлах.
@@ -177,7 +185,7 @@ XML-resource хранит исходный текст, его происхожд
 
 ## 9. Критерий готовности архитектуры к MVP
 
-Реализованный project bootstrap подтвержден unit/integration тестами и запуском главного окна на macOS ARM64. Это не означает готовность редактора или export pipeline. Общие критерии готовности MVP остаются:
+Project bootstrap и минимальный Trait create/edit/delete/save/reopen flow подтверждены Qt integration tests на macOS ARM64. Это не означает готовность игрового export pipeline. Общие критерии готовности MVP остаются:
 
 - модели проекта и ID имеют тесты сериализации/десериализации;
 - отношения Trait/Buff разрешаются стабильными ID и диагностируют отсутствующие ссылки;
@@ -191,7 +199,8 @@ XML-resource хранит исходный текст, его происхожд
 
 | Решение | Состояние | Причина |
 |---|---|---|
-| Минимальное portable project bootstrap | Реализован | Python 3.12, Pydantic Project schema v1, JSON repository с migration hook/atomic save/backup и PySide6 flows New/Open/Save; Windows еще не проверялась. |
+| Минимальное portable project bootstrap | Реализован | Python 3.12, Pydantic Project schema v2, JSON repository с явной v1→v2 migration, legacy payload preservation, atomic save/backup и PySide6 New/Open/Save; Windows еще не проверялась. |
+| Trait domain model/editor | Реализован на подтвержденном authoring scope | Typed Trait, уникальный project element UUID, расширяемая локализация, optional external icon path/TGI и пустой tuning; игровые ID, STBL и XML не генерируются. |
 | Модели отдельных типов и application services | Принято | Соответствует ТЗ и сохраняет независимость от GUI/форматов. |
 | Проект в JSON, SQLite только для индекса/настроек | Принято | Проект переносим между компьютерами. |
 | Сначала локальное подтверждение игровых форматов | Принято | Общедоступных материалов недостаточно для безопасной генерации. |
@@ -200,5 +209,6 @@ XML-resource хранит исходный текст, его происхожд
 | SimData export policy | Рекомендация принята | Все локальные Trait/Buff из Delta Combined Tuning имеют парный SimData; экспортировать его, пока не доказана возможность безопасно опустить. |
 | Выбор библиотеки DBPF/PACKAGE | S4TK — исследовательский кандидат, интеграция заблокирована | macOS round-trip прошел на FullBuild/DeltaBuild и двух user-mod пакетах; неизвестные payload/TGI сохранены, но не все known codecs проверены. Delta DATA стабильно читается после нормализации в XML, но бинарные поля и исходный encoding не гарантированы. Windows, memory/input controls, npm compatibility, license review и проверка в игре остаются gates для package integration, не для общего core. |
 | Порядок платформ | macOS-first, Windows mandatory before release | Core, UI и интеграционные итерации идут на macOS; Windows install/build/test выполняются на near-final версии после macOS validation и остаются обязательным release gate. |
+| Legacy project elements | Opaque preservation during schema v1→v2 | Старые нераспознанные элементы не теряются при миграции и не отображаются как Trait. |
 | XML unknown-node round-trip | Открыто для реализации | Нельзя допустить потери пользовательских конструкций. |
 | Поддерживаемая версия игрового Python | Открыто | ТЗ указывает 3.7, но актуальная версия runtime не проверена. |

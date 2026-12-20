@@ -1,6 +1,6 @@
 # План разработки MVP S4MC
 
-Статус: минимальный format-independent project core и базовый GUI-каркас реализованы; этапы 2 и 3 завершены только в пределах этого bootstrap. Trait/Buff models/editors, Resource Key logic и export не создавались. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии. DBPF/export и ID generator остаются под отдельными техническими gates.
+Статус: project core, GUI workspace и ограниченный по подтверждённым полям Trait model/editor реализованы на macOS ARM64. Импорт каталога иконок по предоставленному HTML — следующий этап; Buff, игровые генераторы, DBPF/export и ID generator остаются незавершенными. Разработка — macOS-first; Windows остается обязательным gate на near-final/final версии.
 Дата: 20 декабря 2026 года
 Базовые документы: [исследование](./TECHNICAL_RESEARCH.md), [архитектура](./ARCHITECTURE.md)
 
@@ -26,14 +26,14 @@
 ## Этап 2 — минимальное переносимое ядро проекта (macOS-first)
 
 1. **Готово:** `pyproject.toml`, Python `3.12`, PySide6/Pydantic, pytest и Ruff.
-2. **Готово в минимальном scope:** Pydantic `Project` с UUID, schema version 1, метаданными, UTC timestamps и пустым `elements`; неподтвержденные игровые поля запрещены.
-3. **Готово:** JSON create/open/save, явные ошибки для поврежденных/несовместимых файлов, migration hook, atomic replace и backup прежней версии.
-   - Migration hook проверен на синтетическом переходе к schema v1; реальных исторических версий, требующих миграции, пока нет.
+2. **Готово в текущем scope:** Pydantic `Project` с UUID, schema version 2, метаданными, UTC timestamps и typed `elements`; неподтвержденные игровые поля запрещены.
+3. **Готово:** JSON create/open/save, явные ошибки для поврежденных/несовместимых файлов, явная schema v1→v2 migration, atomic replace и backup прежней версии.
+   - Migration тестируется на schema v1 payload с пустым проектом и неизвестным элементом; неизвестные поля сохраняются в legacy wrapper.
 4. **Отложено до отдельного подтверждения:** Resource Key хранение и новые Instance ID. Генератор не реализовывать, пока алгоритмы не подтверждены.
-5. **Отложено:** связи Trait/Buff и dangling-reference validation — соответствующие модели пока не входят в bootstrap.
-6. **Готово для bootstrap:** тесты модели, валидации, JSON round-trip, поврежденного JSON, версий схемы, atomic save/backup и миграционного hook.
+5. **Отложено:** Trait/Buff связи и dangling-reference validation; Trait model не выдумывает связь по одному примеру `buff_type`.
+6. **Готово для bootstrap:** тесты Project/element модели, валидации, JSON round-trip, поврежденного JSON, schema migration, atomic save/backup и legacy preservation.
 
-**Gate минимального ядра пройден на macOS ARM64:** Python 3.12.10, Pydantic 2.14.4; полный `pytest` — 25 passed (включая существующие 11 STBL tests). Ни Trait/Buff domain models, ни Resource Key/export функции этим gate не подтверждаются. Windows проверки отложены до near-final gate.
+**Gate минимального ядра пройден на macOS ARM64:** Python 3.12.10, Pydantic 2.14.4; полный suite после Trait этапа — 51 passed (включая STBL tests). Windows проверки отложены до near-final gate.
 
 ## Этап 3 — базовый GUI-каркас (macOS-first)
 
@@ -45,17 +45,31 @@
 6. **Готово:** Projects/Elements переключают центральную область; Projects показывает метаданные и путь, Elements — реальные записи или пустое состояние.
 7. **Проверено:** GUI workflows тестируются с offscreen Qt; реальный entry point показал видимое окно на macOS ARM64. Упаковка `.app` и Windows GUI пока не проверялись.
 
-**Gate bootstrap проверен на macOS ARM64:** тесты покрывают выбор расположения, отдельную папку, открытие произвольного пути без изменения файла, Save/no-op state, close Save/Discard/Cancel, пустой проект и переключение страниц. Текущий полный suite: 37 passed; измененные Python-файлы проходят Ruff. Обязательные Windows install/test/build/smoke остаются near-final gate перед выпуском.
+**Gate bootstrap проверен на macOS ARM64:** тесты покрывают выбор расположения, отдельную папку, открытие произвольного пути без изменения файла, Save/no-op state, close Save/Discard/Cancel, пустой проект и переключение страниц. Эти flows проходят в текущем полном suite; Python modules проходят Ruff. Обязательные Windows install/test/build/smoke остаются near-final gate перед выпуском.
 
 ## Этап 4 — редакторы элементов
 
-1. Реализовать базовый Trait Editor на подтвержденных полях.
-2. Реализовать Buff Editor на подтвержденных полях.
-3. Добавить создание/удаление связей Trait ↔ Buff и переход к связанному объекту.
-4. Реализовать XML editor с исходным текстом, предупреждениями об unknown content и запретом тихой перезаписи.
-5. Реализовать STBL editor для verified localization format.
+1. **Готово:** typed Trait с внутренним UUID, authoring name/internal name/description, multi-language strings, external icon path, optional TGI и пустой `TraitTuning`.
+2. **Готово:** Add Element → Trait, отдельный Trait Editor, редактирование/удаление с подтверждением, сохранение/повторное открытие и dirty-state.
+   - Имя/описание локализованы без генерации STBL; icon path внешняя ссылка, изображение не копируется.
+   - Ни один игровой Resource Key не назначается автоматически; tuning UI сообщает об отсутствии независимо подтвержденных полей. `buff_type` пример не используется как Trait setting.
+3. **Следующее, не начато:** Buff Editor на отдельно подтвержденных полях.
+4. Добавить создание/удаление связей Trait ↔ Buff и переход к связанному объекту.
+5. Реализовать XML editor с исходным текстом, предупреждениями об unknown content и запретом тихой перезаписи.
+6. Реализовать STBL editor для verified localization format.
 
-**Gate:** каждый editor сохраняет проект, unknown XML не пропадает, связи корректно валидируются на macOS. Windows verification выполняется на near-final версии.
+**Trait sub-gate пройден:** Qt integration tests подтверждают создание, редактирование, удаление, смену выбора без потери черновика, сохранение/reopen, localization, external image reference, Resource Key 64-bit round-trip и schema v1 migration. Полный suite: 51 passed; Ruff для затронутых Python-модулей проходит. Buff/XML/STBL editors не реализованы. Windows verification выполняется на near-final версии.
+
+## Следующий этап — импорт каталога иконок
+
+1. **Исследование HTML-примера выполнено:** файл пользователя 104,858,447 bytes; корректный потоковый анализ обнаружил 12,878 `div.icon-item`, по одному embedded PNG и Resource Key на запись, 37 pack identifiers. Текст может быть разбит между входными chunks; корректный parser обязан собирать непрерывные text fragments перед разбором.
+2. Исправить интеграционную статистику и зафиксировать все варианты необязательных labels/metadata, PNG dimensions, source texture format и mip metadata.
+3. Реализовать безопасный потоковый HTML importer с лимитами и без JavaScript/URL execution.
+4. Создать SQLite index и локальный bounded cache/thumbnail pipeline вне JSON-проекта.
+5. Добавить отдельный Icon Browser с поиском, фильтрацией и подтверждением выбора.
+6. Проверить синтетические unit fixtures и полный пользовательский HTML без включения его или изображений в Git; замерить время и peak memory.
+
+**Gate:** импорт воспроизводим, повторный импорт обновляет записи без дубликатов, user HTML и встроенные изображения не попадают в Git, memory measurement соответствует заданным лимитам; Trait model не изменяется без подтверждённого integration contract.
 
 ## Этап 5 — генерация и проверка
 

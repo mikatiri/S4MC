@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from domain.project import CURRENT_SCHEMA_VERSION, Project, utc_now
+from storage.project_migrations import PROJECT_MIGRATIONS
 
 ProjectPayload = dict[str, Any]
 ProjectMigration = Callable[[ProjectPayload], ProjectPayload]
@@ -34,7 +35,7 @@ class ProjectRepository:
     def __init__(
         self, migrations: Mapping[int, ProjectMigration] | None = None
     ) -> None:
-        self._migrations = dict(migrations or {})
+        self._migrations = {**PROJECT_MIGRATIONS, **dict(migrations or {})}
 
     def create(self, path: Path, name: str, description: str = "") -> Project:
         project = Project(name=name, description=description)
@@ -143,7 +144,13 @@ class ProjectRepository:
                 raise UnsupportedSchemaVersionError(
                     f"No migration is available for project schema version {version}"
                 )
-            migrated = migration(migrated)
+            try:
+                migrated = migration(migrated)
+            except (TypeError, ValueError, ValidationError) as error:
+                raise InvalidProjectFileError(
+                    f"Could not migrate project file '{path}' from schema "
+                    f"version {version}: {error}"
+                ) from error
             next_version = migrated.get("schema_version")
             if next_version != version + 1:
                 raise InvalidProjectFileError(

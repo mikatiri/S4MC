@@ -1,9 +1,62 @@
 """Use cases for creating, opening, and saving projects."""
 
 from pathlib import Path
+from uuid import UUID
 
+from domain.elements import ProjectElement, Trait
 from domain.project import Project
 from storage.project_repository import ProjectRepository
+
+
+class TraitService:
+    """Application use cases for project Trait elements."""
+
+    def add_trait(self, project: Project) -> tuple[Project, Trait]:
+        trait = Trait(name="New Trait", internal_name="new_trait")
+        updated_project = self._replace_elements(project, [*project.elements, trait])
+        return updated_project, trait
+
+    def update_trait(self, project: Project, trait: Trait) -> Project:
+        if not any(
+            isinstance(element, Trait) and element.element_id == trait.element_id
+            for element in project.elements
+        ):
+            raise ValueError(f"Trait '{trait.element_id}' is not in this project")
+        updated_elements = [
+            trait
+            if isinstance(element, Trait) and element.element_id == trait.element_id
+            else element
+            for element in project.elements
+        ]
+        return self._replace_elements(project, updated_elements)
+
+    def delete_trait(self, project: Project, element_id: UUID) -> Project:
+        if not any(
+            isinstance(element, Trait) and element.element_id == element_id
+            for element in project.elements
+        ):
+            raise ValueError(f"Trait '{element_id}' is not in this project")
+        return self._replace_elements(
+            project,
+            [
+                element
+                for element in project.elements
+                if not (
+                    isinstance(element, Trait) and element.element_id == element_id
+                )
+            ],
+        )
+
+    @staticmethod
+    def _replace_elements(
+        project: Project, elements: list[ProjectElement]
+    ) -> Project:
+        return Project.model_validate(
+            {
+                **project.model_dump(),
+                "elements": elements,
+            }
+        )
 
 
 class ProjectService:
@@ -31,3 +84,14 @@ class ProjectService:
 
     def save_project(self, path: Path, project: Project) -> Project:
         return self._repository.save(path, project)
+
+    def update_project_details(
+        self, project: Project, name: str, description: str
+    ) -> Project:
+        return Project.model_validate(
+            {
+                **project.model_dump(),
+                "name": name,
+                "description": description,
+            }
+        )

@@ -3,9 +3,11 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-CURRENT_SCHEMA_VERSION = 1
+from domain.elements import ProjectElement
+
+CURRENT_SCHEMA_VERSION = 2
 
 
 def utc_now() -> datetime:
@@ -21,7 +23,7 @@ class Project(BaseModel):
     description: str = ""
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
-    elements: list[dict[str, object]] = Field(default_factory=list)
+    elements: list[ProjectElement] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -37,3 +39,10 @@ class Project(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("Project timestamps must include a timezone")
         return value
+
+    @model_validator(mode="after")
+    def element_ids_must_be_unique(self) -> "Project":
+        element_ids = [element.element_id for element in self.elements]
+        if len(element_ids) != len(set(element_ids)):
+            raise ValueError("Project element IDs must be unique")
+        return self
