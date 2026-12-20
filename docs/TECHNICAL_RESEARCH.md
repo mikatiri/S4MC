@@ -331,6 +331,7 @@ Read-only анализ пяти user-mod PACKAGE (не игровых ресур
 - [npm advisory: fast-xml-parser ReDoS](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc)
 - [npm advisory: fast-xml-parser quadratic stop-node scan](https://github.com/advisories/GHSA-474x-hrwr-fgx4)
 - [npm advisory: file-type infinite loop](https://github.com/advisories/GHSA-5v7r-6r5c-r473)
+- [npm advisory: file-type ZIP decompression bomb](https://github.com/advisories/GHSA-j47w-4g3g-c36v)
 - [Python 3.12 documentation](https://docs.python.org/3.12/)
 - [Qt for Python documentation and licensing](https://doc.qt.io/qtforpython-6/)
 - [PySide6 on PyPI](https://pypi.org/project/PySide6/)
