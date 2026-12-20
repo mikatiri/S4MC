@@ -15,9 +15,9 @@
 3. **Проверить понятие Resource Key.** Сопоставить тип/группу/instance и отображение в сторонних инструментах; отдельно проверить instance key generation и collisions.
    - Для выбранных ресурсов подтверждены ширины type/group/instance и вывод key из Combined Tuning. Генерация новых IDs, hashing/salt и collisions остаются открытыми.
 4. **Сравнить DBPF writers.** Проверить s4pi/s4pe, S4Py и подходящие альтернативы: чтение, запись, сжатие, unknown resource preservation, OS targets, лицензии.
-   - Открыто: лицензия Sims4Tools/s4pe уточнена как GPLv3; writer, unknown-resource preservation и Mac/Windows support не выбраны.
+   - S4TK models 0.6.14 предварительно выбран как лучший кандидат: read/write/read на локальных FullBuild и DeltaBuild сохранил количество ресурсов и все unknown compressed payload побайтно. Интеграция не принята: Python/Node bridge, память DeltaBuild, Windows, известные ресурсы и транзитивные лицензии требуют проверки.
 5. **Проверить STBL и XML round-trip.** Подтвердить STBL v5, Unicode, format tokens и Combined Tuning XML/DATA.
-   - STBL payload reader/writer реализован в `sims4/strings/stbl.py`; синтетические unit tests проходят, локальные English/Russian STBL проверены только in-memory. Combined Tuning DATA/XML round-trip и проверка в игре остаются открытыми.
+   - STBL payload reader/writer реализован; тесты покрывают UTF-8 границу `0xFFFF`, переполнение, Unicode, форматные токены и повторный byte-identical round-trip. Локальные English/Russian STBL проверены in-memory. FullBuild XML и DeltaBuild DATA для одного TGI подтверждены; Delta patch precedence пока только рабочая гипотеза, проверка преобразования/экспорта и поведения в игре открыта.
 
 ## Этап 2 — ядро проекта
 
@@ -70,4 +70,4 @@
 
 ## Следующий технический блок
 
-Сначала завершить проверки, не затрагивающие игровой install: протестировать STBL codec на граничных случаях, исследовать лицензии/возможности DBPF writers и реализовать безопасное чтение Combined Tuning DATA/XML с синтетическими tests. Не начинать генерацию PACKAGE до выбора writer и успешного read-back проверки. Переход к GUI и полноценным редакторам остается закрыт.
+Сначала проверить S4TK на Windows и известных ресурсах, зафиксировать memory profile, оценить Node adapter и транзитивные лицензии; отдельно подтвердить DeltaBuild precedence и SimData-политику в игре. Не начинать production-генерацию PACKAGE до этих gates и проверки результата в Sims 4 Studio/игре. Переход к GUI и полноценным редакторам остается закрыт.

@@ -40,6 +40,32 @@ class STBLTests(unittest.TestCase):
         self.assertEqual(payload, bytes(expected))
         self.assertEqual(parse_stbl(payload), entries)
 
+    def test_round_trip_maximum_utf8_entry_length(self) -> None:
+        ascii_entry = StringTableEntry(0, "x" * 0xFFFF)
+        unicode_entry = StringTableEntry(0xFFFFFFFF, "я" * 0x7FFF + "a")
+
+        payload = serialize_stbl((ascii_entry, unicode_entry))
+
+        self.assertEqual(len(ascii_entry.value.encode("utf-8")), 0xFFFF)
+        self.assertEqual(len(unicode_entry.value.encode("utf-8")), 0xFFFF)
+        self.assertEqual(parse_stbl(payload), (ascii_entry, unicode_entry))
+        rewritten = serialize_stbl(parse_stbl(payload))
+        self.assertEqual(parse_stbl(rewritten), (ascii_entry, unicode_entry))
+        self.assertEqual(rewritten, payload)
+
+    def test_round_trip_format_tokens_without_interpreting_them(self) -> None:
+        entry = StringTableEntry(
+            0x12345678,
+            "Hi {0}, %s, %%1$s, {name}, <b>text</b>!",
+        )
+
+        payload = serialize_stbl((entry,))
+
+        self.assertEqual(parse_stbl(payload), (entry,))
+        rewritten = serialize_stbl(parse_stbl(payload))
+        self.assertEqual(parse_stbl(rewritten), (entry,))
+        self.assertEqual(rewritten, payload)
+
     def test_rejects_unsupported_header_and_entry_flags(self) -> None:
         payload = bytearray(serialize_stbl((StringTableEntry(1, "value"),)))
 

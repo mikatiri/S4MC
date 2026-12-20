@@ -39,9 +39,35 @@
 - `git diff --check` прошел после включения этого журнала.
 - Игровой runtime, экспорт PACKAGE и полноценный Combined Tuning DATA/XML round-trip не запускались и не подтверждены.
 
-## Осталось
+## Осталось после первого этапа
 
-- Сравнить DBPF writers по записи, неизвестным ресурсам, компрессии, macOS/Windows и лицензиям; Sims4Tools/s4pe GPLv3 не является автоматически подходящей зависимостью.
-- Реализовать/проверить чтение Combined Tuning `DATA` и разрешение package overrides.
-- Установить, требуется ли SimData для новых пользовательских Trait/Buff.
+- Подтвердить S4TK на Windows и проверить его сериализацию известных ресурсов, потребление памяти и транзитивные лицензии.
+- Подтвердить игровой приоритет DeltaBuild над FullBuild и поведение преобразованного Combined Tuning.
+- Установить runtime-обязательность SimData для новых пользовательских Trait/Buff.
 - Проверить генерацию новых instance IDs, DLC-зависимости и результат в Sims 4 Studio/игре до объявления экспорта готовым.
+
+## Дополнение — DBPF, Combined Tuning и расширенные STBL-тесты
+
+- **Дата:** 20 декабря 2026
+- **Область:** продолжение того же исследования; локальные файлы The Sims 4 открывались только для чтения. Тестовые PACKAGE записывались только в `/tmp`.
+
+### DBPF-кандидат и read/write/read
+
+- Исследованы S4TK (`@s4tk/models` 0.6.14), S4Py, Sims4Tools/s4pi, s4pi-reforged и s4penguin. Наиболее перспективный исследовательский кандидат — S4TK: MIT, TypeScript/Node, фактическое сохранение неизвестных compressed payload на пакетах локальной игры. Он pre-release и не является Python dependency или production-решением.
+- `SimulationFullBuild0.package`: 59 820 ресурсов, включая 42 739 unknown-type resources. Число ресурсов после round-trip совпало; все unknown compressed payload побайтно совпали. Размер изменился с 24 788 352 до 24 296 997 bytes.
+- `SimulationDeltaBuild0.package`: 132 250 ресурсов, включая 91 573 unknown-type resources. Число ресурсов после round-trip совпало; все unknown compressed payload побайтно совпали. Размер изменился с 70 628 857 до 66 519 201 bytes.
+- Успех касается unknown resources на двух проверенных пакетах, не гарантирует byte-identical целого PACKAGE или семантическую эквивалентность каждого известного типа. Для DeltaBuild потребовалось 4 GiB Node heap; попытка с heap по умолчанию завершилась OOM при удержании первого разобранного объекта и повторном чтении. Перед повторным чтением в успешном тесте объект был освобожден вручную.
+- **Вывод:** S4TK — ведущий кандидат за интерфейсом `PackageWriter`. До интеграции остаются Node/Python архитектура, лицензии транзитивных зависимостей, Windows, память, корректность сериализации известных ресурсов и проверка результата в Sims 4 Studio/игре.
+
+### Combined Tuning, patch priority и SimData
+
+- Одинаковый TGI `62E94D38:00000000:F1352E740C4710BA` найден в FullBuild как XML и в DeltaBuild как распакованный `DATA` v`0x101`; S4TK переводит его в XML DOM для доступа к tuning.
+- Разобранный FullBuild содержит 84 группы, 141 Trait и 1 787 Buff; DeltaBuild — 122 группы, 695 Trait и 4 695 Buff. `trait_Savant` и `Buff_Trait_Savant` есть в обоих.
+- Более полный Delta вместе с его ролью patch согласуется с приоритетом Delta над FullBuild. Это **рабочая гипотеза**, не доказательство runtime load order; приложение должно хранить оба значения с provenance и не разрешать конфликт молча до игрового подтверждения.
+- Для всех 695 Delta Trait и 4 695 Delta Buff найдены парные SimData в индексах ресурсов. Mod Constructor также назначает SimData handler для Trait и Buff при экспорте. Политика S4MC — рекомендовать экспорт парного SimData; строгая runtime-обязательность остается непроверенной.
+
+### STBL-тесты
+
+- В `tests/test_stbl.py` добавлены проверки максимальной длины `0xFFFF` UTF-8 bytes для ASCII и многобайтного Unicode, отклонения `0x10000`, непрозрачности форматных токенов (`{0}`, `%s`, `%%1$s`, `{name}`) и byte-identical `parse → serialize → parse`.
+- Проверка: `python3 -m unittest tests.test_stbl -v` — 5 тестов прошли.
+- Техническое исследование, архитектура и roadmap обновлены с разделением измеренных результатов и оставшихся гипотез.
