@@ -370,9 +370,28 @@ class MainWindow(QMainWindow):
 
     def _browse_icon_catalog(self) -> None:
         try:
-            dialog = IconBrowserDialog(self._get_icon_catalog_service(), self)
+            service = self._get_icon_catalog_service()
+            # Проверяем, есть ли записи в каталоге
+            packs = service.list_packs()
+            if not packs:
+                show_error_message(
+                    self,
+                    "Icon Catalog is Empty",
+                    "No icon catalog has been imported.\n\n"
+                    "Please import an icon catalog first via Tools → Import Icon Catalog…\n\n"
+                    "You can export an icon catalog from Sims 4 Studio and import it into S4MC."
+                )
+                return
+            dialog = IconBrowserDialog(service, self)
         except IconCatalogStorageError as error:
-            show_error_message(self, "Icon Catalog Unavailable", str(error))
+            # Добавляем диагностическую информацию
+            show_error_message(
+                self,
+                "Icon Catalog Unavailable",
+                f"{error}\n\n"
+                f"Database path: {service._repository.database_path}\n"
+                f"Cache directory: {service._repository.cache_directory}"
+            )
             return
         if dialog.exec() != IconBrowserDialog.DialogCode.Accepted:
             return
@@ -540,6 +559,7 @@ class MainWindow(QMainWindow):
                 )
                 editor.save_requested.connect(self._save_trait)
                 editor.catalog_icon_requested.connect(self._choose_catalog_icon)
+                editor.catalog_import_requested.connect(self._import_icon_catalog)
                 editor.delete_requested.connect(self._delete_trait)
                 self._trait_editors[element.element_id] = editor
                 self.element_editor_stack.addWidget(editor)
@@ -745,9 +765,27 @@ class MainWindow(QMainWindow):
             return
         try:
             service = self._get_icon_catalog_service()
+            # Проверяем, есть ли записи в каталоге
+            packs = service.list_packs()
+            if not packs:
+                show_error_message(
+                    self,
+                    "Icon Catalog is Empty",
+                    "No icon catalog has been imported.\n\n"
+                    "Please import an icon catalog first via Tools → Import Icon Catalog…\n\n"
+                    "You can export an icon catalog from Sims 4 Studio and import it into S4MC."
+                )
+                return
             dialog = IconBrowserDialog(service, self)
         except IconCatalogStorageError as error:
-            show_error_message(self, "Icon Catalog Unavailable", str(error))
+            # Добавляем диагностическую информацию
+            show_error_message(
+                self,
+                "Icon Catalog Unavailable",
+                f"{error}\n\n"
+                f"Database path: {service._repository.database_path}\n"
+                f"Cache directory: {service._repository.cache_directory}"
+            )
             return
         if dialog.exec() != IconBrowserDialog.DialogCode.Accepted:
             return

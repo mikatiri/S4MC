@@ -34,6 +34,7 @@ class TraitEditor(QWidget):
     save_requested = Signal(object)
     catalog_icon_requested = Signal(object)
     delete_requested = Signal(object)
+    catalog_import_requested = Signal()
 
     def __init__(
         self,
@@ -143,9 +144,14 @@ class TraitEditor(QWidget):
         self.choose_catalog_icon_button.setToolTip(
             "Store a catalog Resource Key reference; do not copy catalog files."
         )
+        self.import_catalog_button = QPushButton("Import Catalog…")
+        self.import_catalog_button.setToolTip(
+            "Import an icon catalog HTML file exported from Sims 4 Studio."
+        )
         self.clear_icon_button = QPushButton("Clear")
         icon_actions.addWidget(self.choose_icon_button)
         icon_actions.addWidget(self.choose_catalog_icon_button)
+        icon_actions.addWidget(self.import_catalog_button)
         icon_actions.addWidget(self.clear_icon_button)
         icon_layout.addLayout(icon_actions)
         self.icon_status_label = QLabel("")
@@ -227,6 +233,9 @@ class TraitEditor(QWidget):
         self.choose_icon_button.clicked.connect(self._choose_icon)
         self.choose_catalog_icon_button.clicked.connect(
             lambda: self.catalog_icon_requested.emit(self._trait.element_id)
+        )
+        self.import_catalog_button.clicked.connect(
+            lambda: self.catalog_import_requested.emit()
         )
         self.clear_icon_button.clicked.connect(self._clear_icon)
         self.save_trait_button.clicked.connect(

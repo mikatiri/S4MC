@@ -129,7 +129,13 @@ class IconBrowserDialog(QDialog):
 
     def _load_packs(self) -> None:
         try:
-            for pack in self._service.list_packs():
+            packs = self._service.list_packs()
+            if not packs:
+                self.status_label.setText(
+                    "The icon catalog is empty. Import an icon catalog first via Tools → Import Icon Catalog…"
+                )
+                return
+            for pack in packs:
                 self.pack_filter.addItem(pack, pack)
         except IconCatalogStorageError as error:
             self.status_label.setText(f"Could not read icon catalog: {error}")
